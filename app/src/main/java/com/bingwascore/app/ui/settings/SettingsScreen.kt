@@ -401,6 +401,7 @@ private fun DevChip() {
 @Composable
 fun SettingsScreen(
     onAutoRenewalsClick: (() -> Unit)? = null,
+    onOpenBlacklist: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     var currentPage by remember { mutableStateOf<SettingsPage?>(null) }
@@ -555,7 +556,7 @@ fun SettingsScreen(
                     SectionLabel("CUSTOMERS BOOK")
                     SettingsNavRow(
                         title = "Blacklist",
-                        onClick = { /* Open blacklist */ },
+                        onClick = onOpenBlacklist,
                         last = true
                     )
                 }
