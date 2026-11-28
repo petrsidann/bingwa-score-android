@@ -103,6 +103,7 @@ import com.bingwascore.app.BuildConfig
 import com.bingwascore.app.ui.autorenewals.AddAutoRenewalScreen
 import com.bingwascore.app.ui.autorenewals.AutoRenewalsScreen
 import com.bingwascore.app.ui.autoreplies.AutoRepliesScreen
+import com.bingwascore.app.ui.blacklist.BlacklistScreen
 import com.bingwascore.app.ui.glass.LensTabBar
 import com.bingwascore.app.ui.components.LiquidGlassDrawer
 import com.bingwascore.app.ui.components.LocalPremiumToastManager
@@ -322,6 +323,7 @@ fun MainScreen(remoteHttpClient: RemoteHttpClient) {
     var showTransactions by remember { mutableStateOf(false) }
     var showManage by remember { mutableStateOf(false) }
     var showAddAutoRenewal by remember { mutableStateOf(false) }
+    var showBlacklist by remember { mutableStateOf(false) }
     // R2: Home counters hand a status filter over to the Transactions tab.
     var transactionFilter by remember { mutableStateOf(TransactionFilter.ALL) }
     val scope = rememberCoroutineScope()
@@ -340,7 +342,7 @@ fun MainScreen(remoteHttpClient: RemoteHttpClient) {
     // Stage 25 — System back handling across sheets, drawers, secondary routes, and tabs.
     // Zero dead ends: close active drawer/sheets first, return secondary drawer routes
     // or referral back to main, or return non-Home main tabs to Home (0).
-    val hasBackAction = drawerOpen || showDialer || showReferral || showTransactions || showManage || showAddAutoRenewal || selectedDrawerIndex != -1 || selectedTab != 0
+    val hasBackAction = drawerOpen || showDialer || showReferral || showTransactions || showManage || showAddAutoRenewal || showBlacklist || selectedDrawerIndex != -1 || selectedTab != 0
     BackHandler(enabled = hasBackAction) {
         when {
             drawerOpen -> drawerOpen = false
@@ -349,6 +351,7 @@ fun MainScreen(remoteHttpClient: RemoteHttpClient) {
             showTransactions -> showTransactions = false
             showManage -> showManage = false
             showAddAutoRenewal -> showAddAutoRenewal = false
+            showBlacklist -> showBlacklist = false
             selectedDrawerIndex != -1 -> selectedDrawerIndex = -1
             selectedTab != 0 -> selectedTab = 0
         }
@@ -369,6 +372,7 @@ fun MainScreen(remoteHttpClient: RemoteHttpClient) {
                     showDialer -> "dialer"
                     showTransactions -> "transactions"
                     showManage -> "manage"
+                    showBlacklist -> "blacklist"
                     selectedDrawerIndex == CUSTOMERS_DRAWER_INDEX -> "customers"
                     selectedDrawerIndex == AUTO_RENEWALS_DRAWER_INDEX -> "autorenewals"
                     selectedDrawerIndex == SMART_FOLLOW_UP_DRAWER_INDEX -> "smartfollowup"
@@ -409,6 +413,7 @@ fun MainScreen(remoteHttpClient: RemoteHttpClient) {
                             when (resolved) {
                                 "dialer" -> DialerScreen(onClose = { showDialer = false })
                                 "manage" -> ManageScreen(onBack = { showManage = false })
+                                "blacklist" -> BlacklistScreen()
                                 "customers" -> CustomersScreen()
                                 "autorenewals" -> AutoRenewalsScreen(
                                     navController = rememberNavController(),
@@ -424,7 +429,8 @@ fun MainScreen(remoteHttpClient: RemoteHttpClient) {
                                 "mesh" -> MeshScreen()
                                 "coupon" -> RedeemCouponScreen()
                                 "settings" -> SettingsScreen(
-                                    onAutoRenewalsClick = { selectedDrawerIndex = AUTO_RENEWALS_DRAWER_INDEX }
+                                    onAutoRenewalsClick = { selectedDrawerIndex = AUTO_RENEWALS_DRAWER_INDEX },
+                                    onOpenBlacklist = { showBlacklist = true }
                                 )
                                 "announcements" -> AnnouncementsScreen()
                                 "myscore" -> ScoreScreen()
