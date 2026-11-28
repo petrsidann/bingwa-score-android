@@ -1,0 +1,4 @@
+Current state: main branch, Phase 2 P2F1 merged, overnight system configured
+Next: Create agent configs (.qwen/agents/ci-medic.md, vqa-judge.md), set up GitHub Channel, schedule overnight task
+Queue: P2F2 Blacklist → P2F3 Reschedule → P2F4 Deep links
+Rules: agents fix/judge only, owner merges on green + smoke
