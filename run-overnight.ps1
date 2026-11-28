@@ -1,9 +1,24 @@
 $ErrorActionPreference = "Stop"
-for ($i = 0; $i -lt 4; $i++) {
-  $q = Get-Content docs/overnight/QUEUE.md -Raw
-  if ($q -notmatch "S7[1-4].*pending") { "QUEUE EMPTY"; break }
-  # each invocation = fresh context window = a new chat, unattended
-  qwen --approval-mode auto_edit -p (Get-Content docs/overnight/RESUME.md -Raw)
-  if (Select-String -Path docs/overnight/LOG.md -Pattern "BLOCKED|REVERTED" -Quiet) { "PIPELINE STOPPED ON RAIL"; break }
+Set-Location "C:\Users\User\Desktop\bingwa-score-android"
+
+# Fetch latest
+git fetch origin
+
+# Check for open PRs with red CI
+$openPrs = gh pr list --state open --json number,headRefName
+foreach ($pr in ($openPrs | ConvertFrom-Json)) {
+    $checks = gh pr checks $pr.number --json conclusion --jq '.[] | select(.conclusion == "failure")'
+    if ($checks) {
+        Write-Host "PR #$($pr.number) has red checks — summoning ci-medic"
+        gh issue comment $pr.number --body "@bingwa-daemon fix-ci"
+    }
 }
-Get-Content docs/overnight/REPORT.md
+
+# Log what happened
+$log = @{
+    timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+    open_prs = ($openPrs | ConvertFrom-Json).Count
+    action = "ci-medic summoned for red PRs"
+} | ConvertTo-Json
+
+Add-Content -Path "docs/overnight/LOG.md" -Value $log
