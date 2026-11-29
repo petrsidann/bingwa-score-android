@@ -29,7 +29,8 @@ data class StatusStyle(
  * - FAILED / FAILED_ALREADY_RECOMMENDED → error tile (0.2 alpha), cross glyph, "Failed" label, error chip
  * - PENDING / PROCESSING → brand tile (0.2 alpha), clock glyph, "Queued" label, brand chip
  * - SCHEDULED → info tile (0.2 alpha), hourglass glyph, "Awaiting" label, info chip
- * - UNMATCHED / CANCELLED / PAUSED / IGNORED → neutral tile (0.2 alpha), "?" glyph, raw label, neutral chip
+ * - PAUSED → violet tile (0.2 alpha), pause glyph, "Paused" label, violet chip (Stage P2F3)
+ * - UNMATCHED / CANCELLED / IGNORED → neutral tile (0.2 alpha), "?" glyph, raw label, neutral chip
  */
 @Composable
 fun forStatus(status: TransactionStatus): StatusStyle {
@@ -60,6 +61,12 @@ fun forStatus(status: TransactionStatus): StatusStyle {
             glyph = "⏲",
             chipLabel = "Awaiting",
             chipColor = SemanticBlue
+        )
+        TransactionStatus.PAUSED -> StatusStyle(
+            tileColor = DesignTokens.Launch.violet.copy(alpha = 0.2f),
+            glyph = "⏸",
+            chipLabel = "Paused",
+            chipColor = DesignTokens.Launch.violet
         )
         else -> StatusStyle(
             tileColor = roles.textSecondary.copy(alpha = 0.2f),
