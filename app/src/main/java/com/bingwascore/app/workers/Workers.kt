@@ -159,6 +159,8 @@ object Schedulers {
             // Stage 13 — a lapsed plan never outlives its window in the UI.
             PlanExpiryWorker.schedule(context)
             WatchdogWorker.schedule(context)
+            // Stage P2F3 — flip PAUSED transactions to QUEUED when their time arrives.
+            PausedTransactionsWorker.enqueue(context)
         } catch (t: Throwable) {
             Timber.e(t, "Failed to schedule workers")
         }

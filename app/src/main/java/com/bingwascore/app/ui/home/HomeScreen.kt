@@ -143,6 +143,7 @@ data class HomeScreenState(
     val pending: Int = 0,
     val unmatched: Int = 0,
     val scheduled: Int = 0,
+    val paused: Int = 0,
     val commission: List<Double> = List(7) { 0.0 },
     val airtimeToday: Double = 0.0,
     val balance: Double? = null,
@@ -210,6 +211,7 @@ fun HomeScreen(
     val pending by viewModel.pendingCount.collectAsStateWithLifecycle()
     val unmatched by viewModel.unmatchedCount.collectAsStateWithLifecycle()
     val scheduled by viewModel.scheduledCount.collectAsStateWithLifecycle()
+    val paused by viewModel.pausedCount.collectAsStateWithLifecycle()
     val commission by viewModel.weeklyCommissionByDay.collectAsStateWithLifecycle()
     val airtimeToday by viewModel.airtimeUsedToday.collectAsStateWithLifecycle()
     val balance by viewModel.balance.collectAsStateWithLifecycle()
@@ -294,6 +296,7 @@ fun HomeScreen(
         pending = pending,
         unmatched = unmatched,
         scheduled = scheduled,
+        paused = paused,
         commission = commission,
         airtimeToday = airtimeToday,
         balance = balance,
@@ -380,6 +383,7 @@ fun HomeScreenContent(
             queued = state.pending - state.scheduled, // PENDING includes SCHEDULED; subtract for pure "Queued"
             awaiting = state.scheduled,
             unmatched = state.unmatched,
+            paused = state.paused,
             selectedFilter = selectedStatusFilter,
             onSelectFilter = { selectedStatusFilter = if (selectedStatusFilter == it) null else it }
         )
@@ -462,6 +466,7 @@ private fun StatusCountChips(
     queued: Int,
     awaiting: Int,
     unmatched: Int,
+    paused: Int,
     selectedFilter: TransactionFilter?,
     onSelectFilter: (TransactionFilter) -> Unit
 ) {
@@ -523,6 +528,7 @@ private fun StatusCountChips(
             label = "Queued",
             count = queued,
             style = queuedStyle,
+            pausedCount = paused,
             selected = selectedFilter == TransactionFilter.PENDING,
             onClick = { onSelectFilter(TransactionFilter.PENDING) },
             modifier = Modifier.weight(1f)
@@ -554,12 +560,27 @@ private fun StatusChip(
     style: StatusStyle,
     selected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    pausedCount: Int = 0
 ) {
+    val roles = DesignTokens.LocalBingwaRoles.current
+    val hasPausedRing = pausedCount > 0 && label == "Queued"
+    
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(DesignTokens.Shape.RadiusFull))
             .background(if (selected) style.chipColor.copy(alpha = 0.3f) else style.tileColor)
+            .then(
+                if (hasPausedRing) {
+                    Modifier.border(
+                        width = 2.dp,
+                        color = roles.violet,
+                        shape = RoundedCornerShape(DesignTokens.Shape.RadiusFull)
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .clickable { onClick() }
             .padding(vertical = DesignTokens.Spacing.Sm, horizontal = DesignTokens.Spacing.Xs),
         contentAlignment = Alignment.Center

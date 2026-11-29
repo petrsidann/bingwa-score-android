@@ -143,14 +143,15 @@ class HomeViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
-    /** R2 — the third Home counter: everything still queued, dialing or scheduled. */
+    /** R2 — the third Home counter: everything still queued, dialing, scheduled or paused. */
     val pendingCount: StateFlow<Int> = transactionRepository
         .liveTransactions
         .map { list ->
             list.count {
                 it.status == TransactionStatus.PENDING.value ||
                     it.status == TransactionStatus.PROCESSING.value ||
-                    it.status == TransactionStatus.SCHEDULED.value
+                    it.status == TransactionStatus.SCHEDULED.value ||
+                    it.status == TransactionStatus.PAUSED.value
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
@@ -165,6 +166,12 @@ class HomeViewModel @Inject constructor(
     val scheduledCount: StateFlow<Int> = transactionRepository
         .liveTransactions
         .map { list -> list.count { it.status == TransactionStatus.SCHEDULED.value } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    /** Stage P2F3 — paused transactions count (folded into Queued chip with violet ring). */
+    val pausedCount: StateFlow<Int> = transactionRepository
+        .liveTransactions
+        .map { list -> list.count { it.status == TransactionStatus.PAUSED.value } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     val airtimeUsedToday: StateFlow<Double> = transactionRepository.liveTransactions
