@@ -40,7 +40,11 @@ import javax.inject.Inject
  * exactly one item per filter, and the count is [TransactionFilter.entries].
  */
 internal val transactionFilterChips: List<TransactionFilter>
-    get() = TransactionFilter.entries.toList()
+    get() = TransactionFilter.entries.filter { it !in setOf(TransactionFilter.TODAY, TransactionFilter.YESTERDAY, TransactionFilter.LAST_7_DAYS, TransactionFilter.LAST_30_DAYS) }.toList()
+
+/** Stage R4 — period filter chips (separate row from status filters). */
+internal val transactionPeriodChips: List<TransactionFilter>
+    get() = listOf(TransactionFilter.TODAY, TransactionFilter.YESTERDAY, TransactionFilter.LAST_7_DAYS, TransactionFilter.LAST_30_DAYS)
 
 internal val transactionRangeChips: List<TransactionRange>
     get() = TransactionRange.entries.toList()

@@ -359,12 +359,31 @@ fun TransactionsScreenContent(
                 })
             }
 
+            // Stage R4 — two horizontal chip rows: status filters + period filters
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(
                     items = transactionFilterChips,
+                    key = { it.name }
+                ) { filter ->
+                    FilterPill(
+                        label = filter.label,
+                        selected = state.selectedFilter == filter,
+                        onClick = { callbacks.onFilterSelect(filter) }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(
+                    items = transactionPeriodChips,
                     key = { it.name }
                 ) { filter ->
                     FilterPill(
