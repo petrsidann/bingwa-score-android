@@ -95,6 +95,7 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.NavHostController
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -125,6 +126,7 @@ import com.bingwascore.app.ui.screens.LoginScreen
 import com.bingwascore.app.ui.screens.LaunchScreen
 import com.bingwascore.app.ui.onboarding.SetupChecklistScreen
 import com.bingwascore.app.ui.settings.SettingsScreen
+import com.bingwascore.app.ui.updates.CheckForUpdatesScreen
 import com.bingwascore.app.ui.transactions.TransactionFilter
 import com.bingwascore.app.ui.transactions.TransactionsScreen
 import com.bingwascore.app.data.remote.RemoteHttpClient
@@ -263,7 +265,7 @@ fun AppNavHost(remoteHttpClient: RemoteHttpClient) {
             )
         }
         composable(Routes.MAIN) {
-            MainScreen(remoteHttpClient)
+            MainScreen(remoteHttpClient, navController)
         }
     }
 }
@@ -314,7 +316,7 @@ internal val drawerEntries = listOf(
  * the secondary destinations.
  */
 @Composable
-fun MainScreen(remoteHttpClient: RemoteHttpClient) {
+fun MainScreen(remoteHttpClient: RemoteHttpClient, navController: NavHostController) {
     var selectedTab by remember { mutableStateOf(0) }
     var selectedDrawerIndex by remember { mutableStateOf(-1) }
     var drawerOpen by remember { mutableStateOf(false) }
@@ -402,6 +404,10 @@ fun MainScreen(remoteHttpClient: RemoteHttpClient) {
                     else -> destination
                 }
 
+                // Pre-bind navigation callbacks to avoid scope issues in ScreenTransition lambda
+                val onCheckForUpdates = { navController.navigate("updates") }
+                val onUpdatesBack = { navController.popBackStack(); Unit }
+
                 // Stage 10 — flat canvas, no orbs: grouped cards carry the design.
                 // Stage 18 — glassSource records this content as the backdrop the
                 // pill/drawer blur passes replay (transactions move blurred behind).
@@ -430,7 +436,11 @@ fun MainScreen(remoteHttpClient: RemoteHttpClient) {
                                 "coupon" -> RedeemCouponScreen()
                                 "settings" -> SettingsScreen(
                                     onAutoRenewalsClick = { selectedDrawerIndex = AUTO_RENEWALS_DRAWER_INDEX },
-                                    onOpenBlacklist = { showBlacklist = true }
+                                    onOpenBlacklist = { showBlacklist = true },
+                                    onCheckForUpdates = onCheckForUpdates
+                                )
+                                "updates" -> CheckForUpdatesScreen(
+                                    onBack = onUpdatesBack
                                 )
                                 "announcements" -> AnnouncementsScreen()
                                 "myscore" -> ScoreScreen()

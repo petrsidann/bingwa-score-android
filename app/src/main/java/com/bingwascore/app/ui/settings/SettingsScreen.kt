@@ -90,7 +90,6 @@ import com.bingwascore.app.ui.components.SecondaryButton
 import com.bingwascore.app.ui.glass.GlassCard
 import com.bingwascore.app.ui.theme.DesignTokens
 import com.bingwascore.app.ui.home.ThemeToggle
-import com.bingwascore.app.updates.UpdateDownloader
 import com.bingwascore.app.util.rememberHaptics
 import com.bingwascore.app.util.screenEnter
 import androidx.compose.material3.ModalBottomSheet
@@ -402,14 +401,12 @@ private fun DevChip() {
 fun SettingsScreen(
     onAutoRenewalsClick: (() -> Unit)? = null,
     onOpenBlacklist: () -> Unit = {},
+    onCheckForUpdates: (() -> Unit)? = null,
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     var currentPage by remember { mutableStateOf<SettingsPage?>(null) }
 
     val showAdvancedExplanation by viewModel.showAdvancedExplanation.collectAsStateWithLifecycle()
-    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
-    val updateUrl by viewModel.updateUrl.collectAsStateWithLifecycle()
-    var updateDialogOpen by remember { mutableStateOf(false) }
     var crashDialogOpen by remember { mutableStateOf(false) }
     var crashReportText by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
@@ -599,6 +596,11 @@ fun SettingsScreen(
                         onClick = { /* Open feature blueprint */ },
                         last = false
                     )
+                    SettingsNavRow(
+                        title = "Check for updates",
+                        onClick = { onCheckForUpdates?.invoke() },
+                        last = false
+                    )
                     ActivationRow(
                         current = 0,
                         total = 4,
@@ -611,25 +613,6 @@ fun SettingsScreen(
         }
     }
 
-    // Stage 22 + 31 — the check ran; the answer arrives in a dialog.
-    val done = updateState as? UpdateCheckState.Done
-    val isCannotCheck = updateState is UpdateCheckState.CannotCheck
-    if (updateDialogOpen && done != null) {
-        UpdateResultSheet(
-            state = done,
-            currentVersion = viewModel.appVersion,
-            latestVersion = done.latestVersion,
-            downloadUrl = updateUrl,
-            changelog = viewModel.updateChangelog,
-            onDismiss = { updateDialogOpen = false }
-        )
-    }
-    if (updateDialogOpen && isCannotCheck) {
-        CannotCheckDialog(
-            onDismiss = { updateDialogOpen = false },
-            onRetry = { viewModel.checkForUpdates() }
-        )
-    }
     // Stage 31 — the last crash report, capturable on-phone without adb.
     if (crashDialogOpen) {
         CrashReportDialog(
@@ -672,28 +655,6 @@ private fun ThemeIconPreview(isDark: Boolean) {
     }
 }
 
-@Composable
-private fun CannotCheckDialog(
-    onDismiss: () -> Unit,
-    onRetry: () -> Unit
-) {
-    GlassDialog(
-        visible = true,
-        onDismiss = onDismiss,
-        title = "Can't check right now",
-        body = {
-            Text(
-                text = "Bingwa Score can't reach the release server at the moment. " +
-                    "Check your connection and try again.",
-                color = DesignTokens.LocalBingwaRoles.current.textPrimary.copy(alpha = 0.6f),
-                fontSize = 13.sp
-            )
-        },
-        dismissLabel = "Later",
-        confirmLabel = "Retry",
-        onConfirm = { onRetry(); onDismiss() }
-    )
-}
 @Composable
 private fun CrashReportDialog(
     report: String?,
@@ -978,86 +939,6 @@ private fun BackupRestorePage(viewModel: SettingsViewModel) {
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold
         )
-    }
-}
-
-// __CHUNK5__
-
-@Composable
-private fun UpdateResultSheet(
-    state: UpdateCheckState.Done,
-    currentVersion: String,
-    latestVersion: String?,
-    downloadUrl: String?,
-    changelog: String,
-    onDismiss: () -> Unit
-) {
-    val context = LocalContext.current
-    GlassBottomSheet(
-        visible = true,
-        onDismiss = onDismiss
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 24.dp)
-                .frostedGlass(shape = RoundedCornerShape(20.dp))
-        ) {
-            Text(
-                text = if (state.upToDate) "You're up to date" else "Update available",
-                color = DesignTokens.LocalBingwaRoles.current.textPrimary,
-                fontWeight = FontWeight.Bold,
-                fontSize = DesignTokens.Typography.Subhead
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = if (state.upToDate) {
-                    "Bingwa Score $currentVersion is the latest release."
-                } else {
-                    buildString {
-                        append("Bingwa Score ")
-                        append(latestVersion ?: "a newer build")
-                        append(" is available. You are on ")
-                        append(currentVersion)
-                        append(".")
-                        if (changelog.isNotBlank()) {
-                            append("\n\n")
-                            append(changelog)
-                        }
-                    }
-                },
-                color = DesignTokens.LocalBingwaRoles.current.textPrimary.copy(alpha = 0.7f),
-                fontSize = DesignTokens.Typography.Body
-            )
-            Spacer(modifier = Modifier.height(20.dp))
-            if (state.upToDate) {
-                PrimaryButton(text = "Close", onClick = onDismiss)
-            } else {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    PrimaryButton(
-                        text = "Download",
-                        onClick = {
-                            if (downloadUrl != null) {
-                                UpdateDownloader.enqueue(context, downloadUrl)
-                                try {
-                                    context.startActivity(
-                                        android.content.Intent(
-                                            android.content.Intent.ACTION_VIEW,
-                                            android.net.Uri.parse(downloadUrl)
-                                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    )
-                                } catch (_: Throwable) {
-                                    Toast.makeText(context, "Could not open browser", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                            onDismiss()
-                        }
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    SecondaryButton(text = "Later", onClick = onDismiss)
-                }
-            }
-        }
     }
 }
 
