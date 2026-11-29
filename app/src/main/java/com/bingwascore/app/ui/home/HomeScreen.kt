@@ -574,7 +574,7 @@ private fun StatusChip(
                 if (hasPausedRing) {
                     Modifier.border(
                         width = 2.dp,
-                        color = roles.violet,
+                        color = DesignTokens.Launch.violet,
                         shape = RoundedCornerShape(DesignTokens.Shape.RadiusFull)
                     )
                 } else {

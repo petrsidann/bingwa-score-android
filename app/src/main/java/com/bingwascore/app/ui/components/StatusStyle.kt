@@ -63,10 +63,10 @@ fun forStatus(status: TransactionStatus): StatusStyle {
             chipColor = SemanticBlue
         )
         TransactionStatus.PAUSED -> StatusStyle(
-            tileColor = roles.violet.copy(alpha = 0.2f),
+            tileColor = DesignTokens.Launch.violet.copy(alpha = 0.2f),
             glyph = "⏸",
             chipLabel = "Paused",
-            chipColor = roles.violet
+            chipColor = DesignTokens.Launch.violet
         )
         else -> StatusStyle(
             tileColor = roles.textSecondary.copy(alpha = 0.2f),
