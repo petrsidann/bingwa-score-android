@@ -1,30 +1,55 @@
 package com.bingwascore.app.updates
 
+import android.content.Context
 import com.bingwascore.app.BuildConfig
 import com.bingwascore.app.data.remote.RemoteConfig
 import com.bingwascore.app.data.remote.RemoteHttpClient
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.io.FileOutputStream
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Result of the version check. */
+/** State machine for the update lifecycle (transcribed from Hybrid inspo). */
 sealed interface UpdateState {
-    /** Installed version matches the latest published release. */
+    /** Initial state before any check. */
+    data object Idle : UpdateState
+
+    /** Checking the remote manifest. */
+    data object Checking : UpdateState
+
+    /** Installed version matches or exceeds the remote versionCode. */
     data object UpToDate : UpdateState
 
-    /** A newer release is published. [downloadUrl] opens it in the browser. */
-    data class UpdateAvailable(
-        val latestVersion: String,
-        val downloadUrl: String,
-        val changelog: String = ""
+    /** A newer version is available for download. */
+    data class Available(
+        val versionName: String,
+        val versionCode: Int,
+        val apkUrl: String,
+        val changelog: List<String>
     ) : UpdateState
 
-    /** The server is unreachable (404 / offline). Callers show "Can't check right now" + Retry. */
-    data object CannotCheck : UpdateState
+    /** APK is being downloaded; [progress] is 0-100. */
+    data class Downloading(val progress: Int) : UpdateState
+
+    /** Download complete, ready to install. */
+    data object Downloaded : UpdateState
+
+    /** Install intent has been launched. */
+    data object Installing : UpdateState
+
+    /** An error occurred; [reason] explains the cause. */
+    data class Error(val reason: String) : UpdateState
 }
 
-/** Stage 21 — semver compare: "1.9.1" > "1.9.0", prefixes tolerated. */
+/** Semver compare: "1.9.1" > "1.9.0", prefixes tolerated. */
 fun parseSemver(tag: String): List<Int> =
     tag.removePrefix("v").trim().split(".").map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
 
@@ -38,29 +63,35 @@ fun isNewer(installed: String, latest: String): Boolean {
     return false
 }
 
-/** The release manifest: the shape of `/updates/latest.json`. */
+/** Manifest schema from update.json at repo root. */
 data class UpdateManifest(
     val versionName: String,
     val versionCode: Int,
-    val downloadUrl: String,
-    val changelog: String,
-    val mandatory: Boolean
-) {
-    fun isNewerThan(installed: String): Boolean = isNewer(installed, versionName)
-}
+    val apkUrl: String,
+    val minApi: Int = 24,
+    val changelog: List<String> = emptyList()
+)
 
 fun parseUpdateManifest(json: String): UpdateManifest? {
     if (json.isBlank()) return null
     return try {
         val obj = org.json.JSONObject(json)
-        val version = obj.optString("versionName", "").removePrefix("v").trim()
-        if (version.isEmpty()) return null
+        val versionName = obj.optString("versionName", "").removePrefix("v").trim()
+        if (versionName.isEmpty()) return null
         UpdateManifest(
-            versionName = version,
+            versionName = versionName,
             versionCode = obj.optInt("versionCode", 0),
-            downloadUrl = obj.optString("downloadUrl", "").trim(),
-            changelog = obj.optString("changelog", "").trim().take(2000),
-            mandatory = obj.optBoolean("mandatory", false)
+            apkUrl = obj.optString("apkUrl", "").trim(),
+            minApi = obj.optInt("minApi", 24),
+            changelog = run {
+                val arr = obj.optJSONArray("changelog")
+                if (arr == null) {
+                    val str = obj.optString("changelog", "").trim()
+                    if (str.isNotEmpty()) listOf(str) else emptyList()
+                } else {
+                    List(arr.length()) { arr.optString(it) }.filter { it.isNotBlank() }
+                }
+            }
         )
     } catch (_: Throwable) {
         null
@@ -68,43 +99,137 @@ fun parseUpdateManifest(json: String): UpdateManifest? {
 }
 
 /**
- * Stage 22 + 31 — the in-app version check.
+ * Stage U1 — updates repository: fetch manifest, stream download, hand off install.
  *
- * Hits `{BASE_URL}/updates/latest.json`. When no backend is configured, or the
- * fetch returns 404 / offline / unparsable, the result is [UpdateState.CannotCheck]
- * and the UI shows "Can't check right now" with a Retry button.
+ * GATE: offer update ONLY if remote.versionCode > BuildConfig.VERSION_CODE
+ * (equal => UpToDate, lower => ignore).
  */
 @Singleton
-class UpdateChecker @Inject constructor(
-    private val http: RemoteHttpClient,
+class UpdatesRepository @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val remoteConfig: RemoteConfig
 ) {
+    private val httpClient = OkHttpClient()
+    private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
+    val state: StateFlow<UpdateState> = _state.asStateFlow()
 
-    companion object {
-        /** The bundled mock of the release manifest (shipped offline fallback). */
-        const val ASSET_PATH = "updates/latest.json"
+    /** Fetch the manifest from the stable raw URL and decide whether an update is available. */
+    suspend fun checkForUpdates(): UpdateState = withContext(Dispatchers.IO) {
+        _state.value = UpdateState.Checking
+        try {
+            val manifestUrl = "https://raw.githubusercontent.com/petrsidann/bingwa-score-android/main/update.json"
+            val request = Request.Builder().url(manifestUrl).build()
+            val response = httpClient.newCall(request).execute()
+            if (!response.isSuccessful) {
+                val error = UpdateState.Error("Server returned ${response.code}")
+                _state.value = error
+                return@withContext error
+            }
+            val json = response.body?.string() ?: run {
+                val error = UpdateState.Error("Empty response body")
+                _state.value = error
+                return@withContext error
+            }
+            val manifest = parseUpdateManifest(json) ?: run {
+                val error = UpdateState.Error("Could not parse manifest")
+                _state.value = error
+                return@withContext error
+            }
+            // GATE: versionCode comparison
+            if (manifest.versionCode <= BuildConfig.VERSION_CODE) {
+                _state.value = UpdateState.UpToDate
+                return@withContext UpdateState.UpToDate
+            }
+            val available = UpdateState.Available(
+                versionName = manifest.versionName,
+                versionCode = manifest.versionCode,
+                apkUrl = manifest.apkUrl,
+                changelog = manifest.changelog
+            )
+            _state.value = available
+            return@withContext available
+        } catch (t: Throwable) {
+            val error = UpdateState.Error("Network error: ${t.message}")
+            _state.value = error
+            return@withContext error
+        }
     }
 
-    /**
-     * Runs the check on the IO dispatcher and never throws: any failure becomes
-     * [UpdateState.CannotCheck].
-     */
-    suspend fun check(): UpdateState = withContext(Dispatchers.IO) {
-        if (remoteConfig.baseUrl.isBlank()) return@withContext UpdateState.CannotCheck
+    /** Stream APK to cacheDir/update/app.apk with byte progress callbacks. */
+    suspend fun downloadApk(apkUrl: String): Result<File> = withContext(Dispatchers.IO) {
         try {
-            val json = http.getRaw("/updates/latest.json") ?: return@withContext UpdateState.CannotCheck
-            val manifest = parseUpdateManifest(json) ?: return@withContext UpdateState.CannotCheck
-            if (!manifest.isNewerThan(BuildConfig.VERSION_NAME)) {
-                UpdateState.UpToDate
-            } else {
-                UpdateState.UpdateAvailable(
-                    latestVersion = manifest.versionName,
-                    downloadUrl = manifest.downloadUrl,
-                    changelog = manifest.changelog
-                )
+            if (apkUrl.isBlank()) {
+                return@withContext Result.failure(Exception("APK URL is blank"))
             }
-        } catch (_: Throwable) {
-            UpdateState.CannotCheck
+            val updateDir = File(context.cacheDir, "update").apply { mkdirs() }
+            val apkFile = File(updateDir, "app.apk")
+            val request = Request.Builder().url(apkUrl).build()
+            val response = httpClient.newCall(request).execute()
+            if (!response.isSuccessful) {
+                return@withContext Result.failure(Exception("Download failed: ${response.code}"))
+            }
+            val body = response.body ?: return@withContext Result.failure(Exception("No response body"))
+            val totalBytes = body.contentLength()
+            var downloadedBytes = 0L
+            val buffer = ByteArray(8192)
+            FileOutputStream(apkFile).use { out ->
+                body.byteStream().use { input ->
+                    var bytesRead: Int
+                    while (input.read(buffer).also { bytesRead = it } != -1) {
+                        out.write(buffer, 0, bytesRead)
+                        downloadedBytes += bytesRead
+                        if (totalBytes > 0) {
+                            val progress = ((downloadedBytes * 100) / totalBytes).toInt()
+                            _state.value = UpdateState.Downloading(progress)
+                        }
+                    }
+                }
+            }
+            if (apkFile.length() == 0L) {
+                apkFile.delete()
+                val error = UpdateState.Error("Download incomplete")
+                _state.value = error
+                return@withContext Result.failure(Exception("Download incomplete"))
+            }
+            _state.value = UpdateState.Downloaded
+            return@withContext Result.success(apkFile)
+        } catch (t: Throwable) {
+            val error = UpdateState.Error("Download failed: ${t.message}")
+            _state.value = error
+            return@withContext Result.failure(t)
         }
+    }
+
+    /** Launch install intent via FileProvider URI; handles REQUEST_INSTALL_PACKAGES gate. */
+    fun installApk(apkFile: File): Boolean {
+        return try {
+            val pm = context.packageManager
+            if (!pm.canRequestPackageInstalls()) {
+                // Caller must launch Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES and resume
+                return false
+            }
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.provider",
+                apkFile
+            )
+            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            _state.value = UpdateState.Installing
+            true
+        } catch (t: Throwable) {
+            val error = UpdateState.Error("Allow install from this source, then tap Install again")
+            _state.value = error
+            false
+        }
+    }
+
+    /** Reset state back to Idle (e.g., after user dismisses error). */
+    fun reset() {
+        _state.value = UpdateState.Idle
     }
 }

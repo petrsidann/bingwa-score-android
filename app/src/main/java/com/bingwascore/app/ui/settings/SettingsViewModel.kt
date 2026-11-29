@@ -10,8 +10,6 @@ import com.bingwascore.app.data.preferences.UserPreferences
 import com.bingwascore.app.domain.AppProcessingMode
 import com.bingwascore.app.domain.ThemeMode
 import com.bingwascore.app.domain.engine.TransactionPipeline
-import com.bingwascore.app.updates.UpdateChecker
-import com.bingwascore.app.updates.UpdateState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.delay
@@ -32,23 +30,11 @@ fun isValidServerUrl(url: String): Boolean {
         .getOrElse { false }
 }
 
-sealed interface UpdateCheckState {
-    data object Idle : UpdateCheckState
-    data object Checking : UpdateCheckState
-
-    /** [latestVersion] is the version the manifest offers, when there is one. */
-    data class Done(val upToDate: Boolean, val latestVersion: String? = null) : UpdateCheckState
-
-    /** The server could not be reached (404 / offline). Show "Can't check right now" + Retry. */
-    data object CannotCheck : UpdateCheckState
-}
-
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val userPreferences: UserPreferences,
-    private val pipeline: TransactionPipeline,
-    private val updateChecker: UpdateChecker
+    private val pipeline: TransactionPipeline
 ) : ViewModel() {
     val themeMode: StateFlow<ThemeMode> = userPreferences.themeMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ThemeMode.PORCELAIN_DIM)
@@ -109,16 +95,6 @@ class SettingsViewModel @Inject constructor(
         _serverUrlError.value = null
         viewModelScope.launch { userPreferences.setServerUrl("") }
     }
-
-    private val _updateState = MutableStateFlow<UpdateCheckState>(UpdateCheckState.Idle)
-    val updateState: StateFlow<UpdateCheckState> = _updateState.asStateFlow()
-
-    private val _updateUrl = MutableStateFlow<String?>(null)
-    val updateUrl: StateFlow<String?> = _updateUrl.asStateFlow()
-
-    /** Stage 21 — release notes body for the changelog dialog. */
-    var updateChangelog: String = ""
-        private set
 
     val appVersion: String = BuildConfig.APP_VERSION
 
@@ -194,34 +170,5 @@ class SettingsViewModel @Inject constructor(
 
     fun setSimSelection(value: String) {
         viewModelScope.launch { userPreferences.setSimSelection(value) }
-    }
-
-    /** Stage 22 + 31 — reads `{BASE_URL}/updates/latest.json` and surfaces the answer. */
-    fun checkForUpdates() {
-        if (_updateState.value is UpdateCheckState.Checking) return
-        viewModelScope.launch {
-            _updateState.value = UpdateCheckState.Checking
-            _updateUrl.value = null
-            updateChangelog = ""
-            try {
-                when (val state = updateChecker.check()) {
-                    is UpdateState.UpToDate ->
-                        _updateState.value = UpdateCheckState.Done(upToDate = true)
-                    is UpdateState.UpdateAvailable -> {
-                        _updateUrl.value = state.downloadUrl
-                        updateChangelog = state.changelog
-                        _updateState.value = UpdateCheckState.Done(
-                            upToDate = false,
-                            latestVersion = state.latestVersion
-                        )
-                    }
-                    is UpdateState.CannotCheck ->
-                        _updateState.value = UpdateCheckState.CannotCheck
-                }
-            } catch (t: Throwable) {
-                Timber.e(t, "UpdateChecker failed")
-                _updateState.value = UpdateCheckState.CannotCheck
-            }
-        }
     }
 }
