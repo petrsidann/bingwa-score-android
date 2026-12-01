@@ -1,5 +1,6 @@
 package com.bingwascore.app.ui.mystore
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,11 +32,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavController
+import com.bingwascore.app.ui.components.LocalPremiumToastManager
+import com.bingwascore.app.ui.components.ToastType
 import com.bingwascore.app.ui.glass.GlassCard
 import com.bingwascore.app.ui.components.StatusStyle
 import com.bingwascore.app.ui.components.forStatus
@@ -43,7 +50,13 @@ import com.bingwascore.app.ui.theme.DesignTokens
 import com.bingwascore.app.util.screenEnter
 
 @Composable
-fun MyStoreScreen(viewModel: MyStoreViewModel = hiltViewModel()) {
+fun MyStoreScreen(
+    navController: NavController,
+    viewModel: MyStoreViewModel = hiltViewModel()
+) {
+    val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+    val toastManager = LocalPremiumToastManager.current
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     Column(
@@ -65,7 +78,7 @@ fun MyStoreScreen(viewModel: MyStoreViewModel = hiltViewModel()) {
                 tint = DesignTokens.LocalBingwaRoles.current.textPrimary,
                 modifier = Modifier
                     .size(24.dp)
-                    .clickable { /* Navigate back */ }
+                    .clickable { navController.popBackStack() }
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
@@ -99,7 +112,10 @@ fun MyStoreScreen(viewModel: MyStoreViewModel = hiltViewModel()) {
                                 color = DesignTokens.LocalBingwaRoles.current.brand,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.clickable { /* Copy link */ }
+                                modifier = Modifier.clickable {
+                                    clipboardManager.setText(AnnotatedString(state.storefrontLink))
+                                    toastManager.show(ToastType.Success, "Link copied")
+                                }
                             )
                             Text(
                                 text = "·",
@@ -111,7 +127,14 @@ fun MyStoreScreen(viewModel: MyStoreViewModel = hiltViewModel()) {
                                 color = DesignTokens.LocalBingwaRoles.current.brand,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.clickable { /* Share */ }
+                                modifier = Modifier.clickable {
+                                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                        putExtra(Intent.EXTRA_TEXT, state.storefrontLink)
+                                        type = "text/plain"
+                                    }
+                                    val shareIntent = Intent.createChooser(sendIntent, null)
+                                    context.startActivity(shareIntent)
+                                }
                             )
                         }
                     }

@@ -11,8 +11,8 @@ import javax.inject.Inject
  * Stage P2F3 — Flip PAUSED transactions to QUEUED when their scheduled time arrives.
  *
  * Called by a periodic WorkManager worker. Fetches all PAUSED transactions whose
- * scheduledAt <= now, updates them to PENDING (QUEUED), clears the reschedule metadata,
- * and triggers the engine to dial them if armed.
+ * scheduledAt <= now, updates them to PENDING (QUEUED), and triggers the engine
+ * to dial them if armed.
  */
 class DialPausedTransactionsUseCase @Inject constructor(
     private val transactionRepository: TransactionRepository,
@@ -25,13 +25,9 @@ class DialPausedTransactionsUseCase @Inject constructor(
 
         pausedTransactions.forEach { tx ->
             // Flip PAUSED → PENDING (which renders as "Queued" in the UI)
-            val updated = tx.copy(
-                status = TransactionStatus.PENDING.value,
-                scheduledAt = null,
-                rescheduleMode = null
-            )
+            val updated = tx.copy(status = TransactionStatus.PENDING.value)
             transactionRepository.update(updated)
-
+            
             // Trigger the engine to dial this transaction now
             pipeline.retry(tx.id)
         }

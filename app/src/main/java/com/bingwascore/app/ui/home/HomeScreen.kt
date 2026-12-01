@@ -23,6 +23,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
@@ -101,6 +103,7 @@ import com.bingwascore.app.domain.ThemeMode
 import com.bingwascore.app.domain.TransactionStatus
 import com.bingwascore.app.ui.components.GlassCard
 import com.bingwascore.app.ui.components.GlassDialog
+import com.bingwascore.app.ui.components.GlassPill
 import com.bingwascore.app.ui.components.LocalPremiumToastManager
 import com.bingwascore.app.ui.components.StatusStyle
 import com.bingwascore.app.ui.components.forStatus
@@ -109,6 +112,7 @@ import com.bingwascore.app.ui.theme.DesignTokens
 import com.bingwascore.app.ui.theme.SemanticBlue
 import com.bingwascore.app.ui.transactions.TransactionFilter
 import com.bingwascore.app.ui.transactions.TransactionRange
+import com.bingwascore.app.ui.transactions.TransactionFocusSheet
 import com.bingwascore.app.util.CrashHandler
 import com.bingwascore.app.util.Haptics
 import com.bingwascore.app.util.formatCustomerName
@@ -235,6 +239,11 @@ fun HomeScreen(
     val meshConnected by viewModel.userPreferences.meshConnected.collectAsStateWithLifecycle(false)
     var valuesVisible by remember { mutableStateOf(false) }
     var permissionsMissing by remember { mutableStateOf(missingPermissions(context)) }
+    var showAddOfferSheet by remember { mutableStateOf(false) }
+    var showCustomerDetailSheet by remember { mutableStateOf(false) }
+    var selectedCustomerForDetail by remember { mutableStateOf<com.bingwascore.app.data.local.Customer?>(null) }
+    var showTransactionFocusSheet by remember { mutableStateOf(false) }
+    var selectedTransactionForFocus by remember { mutableStateOf<Transaction?>(null) }
 
     val ladderEngineArmed by viewModel.ladderEngineArmed.collectAsStateWithLifecycle()
     val ladderTestDriveDone by viewModel.ladderTestDriveDone.collectAsStateWithLifecycle()
@@ -353,6 +362,201 @@ fun HomeScreen(
     HomeScreenContent(state = state, callbacks = callbacks, snackbarHostState = snackbarHostState)
 }
 
+// ===== STAGE R4: HOME DASHBOARD COMPOSABLES =====
+
+@Composable
+private fun StatCard(
+    label: String,
+    count: Int,
+    status: TransactionStatus,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val style = forStatus(status)
+    GlassCard(
+        modifier = modifier
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        shape = RoundedCornerShape(DesignTokens.Shape.RadiusMd)
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = "$count",
+                color = style.chipColor,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = label,
+                color = DesignTokens.LocalBingwaRoles.current.textSecondary,
+                fontSize = 10.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun BalanceCard(
+    commission: Double,
+    creditsLabel: String,
+    valuesVisible: Boolean,
+    onToggleValues: () -> Unit,
+    onRefresh: () -> Unit,
+    balanceLoading: Boolean,
+    modifier: Modifier = Modifier
+) {
+    GlassCard(modifier = modifier, shape = RoundedCornerShape(DesignTokens.Shape.RadiusMd)) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Commission column
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Commission this week",
+                            color = DesignTokens.LocalBingwaRoles.current.textSecondary,
+                            fontSize = 12.sp
+                        )
+                        Icon(
+                            imageVector = if (valuesVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                            contentDescription = "Toggle visibility",
+                            tint = DesignTokens.LocalBingwaRoles.current.textSecondary,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clickable(onClick = onToggleValues)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (valuesVisible) "Ksh ${money(commission)}" else "••••••",
+                        color = DesignTokens.Launch.lime,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+
+                // Divider
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .fillMaxHeight()
+                        .background(DesignTokens.LocalBingwaRoles.current.border)
+                )
+
+                // Credits column
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Credits",
+                            color = DesignTokens.LocalBingwaRoles.current.textSecondary,
+                            fontSize = 12.sp
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh balance",
+                            tint = DesignTokens.LocalBingwaRoles.current.textSecondary,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clickable(onClick = onRefresh)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    if (balanceLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = DesignTokens.LocalBingwaRoles.current.textPrimary
+                        )
+                    } else {
+                        Text(
+                            text = if (valuesVisible) creditsLabel else "••••••",
+                            color = DesignTokens.LocalBingwaRoles.current.textPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentTransactionsPreview(
+    transactions: List<Transaction>,
+    totalCount: Int,
+    onSeeAll: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier) {
+        // Header row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Recent transactions",
+                    color = DesignTokens.LocalBingwaRoles.current.textPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "$totalCount total",
+                    color = DesignTokens.LocalBingwaRoles.current.textSecondary,
+                    fontSize = 12.sp
+                )
+            }
+            GlassPill(
+                onClick = onSeeAll
+            ) {
+                Text(
+                    text = "All →",
+                    color = DesignTokens.LocalBingwaRoles.current.textPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Transaction rows (max 4)
+        if (transactions.isEmpty()) {
+            Text(
+                text = "No transactions yet - your first dial lands here",
+                color = DesignTokens.LocalBingwaRoles.current.textSecondary,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(vertical = 16.dp)
+            )
+        } else {
+            transactions.take(4).forEachIndexed { index, tx ->
+                HomeTransactionRow(tx = tx, showDivider = index < 3)
+            }
+        }
+    }
+}
+
+// ===== END STAGE R4 DASHBOARD COMPOSABLES =====
+
 @Composable
 fun HomeScreenContent(
     state: HomeScreenState,
@@ -369,62 +573,72 @@ fun HomeScreenContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .background(DesignTokens.LocalBingwaRoles.current.bg)
+            .padding(horizontal = DesignTokens.Spacing.Md)
     ) {
-        // Top bar: Transactions title, search, Export
-        TransactionsTopBar(onExport = { /* TODO: wire export */ })
-
+        // STAGE R4: Dashboard sections (top to bottom)
+        
+        // 1. Obsidian hero card
+        HeroSection(state = state, callbacks = callbacks)
+        
         Spacer(modifier = Modifier.height(DesignTokens.Spacing.Md))
-
-        // Status count chips: Successful / Failed / Queued / Awaiting / Unmatched
-        StatusCountChips(
-            successful = state.successful,
-            failed = state.failed,
-            queued = state.pending - state.scheduled, // PENDING includes SCHEDULED; subtract for pure "Queued"
-            awaiting = state.scheduled,
-            unmatched = state.unmatched,
-            paused = state.paused,
-            selectedFilter = selectedStatusFilter,
-            onSelectFilter = { selectedStatusFilter = if (selectedStatusFilter == it) null else it }
-        )
-
-        Spacer(modifier = Modifier.height(DesignTokens.Spacing.Sm))
-
-        // Period glass-pills: Today / Yesterday / This week / This month
-        PeriodFilterPills(
-            selected = selectedPeriodFilter,
-            onSelect = { selectedPeriodFilter = it }
-        )
-
-        Spacer(modifier = Modifier.height(DesignTokens.Spacing.Md))
-
-        // Transaction rows or empty state
-        val filteredTransactions = filterTransactions(
-            transactions = state.transactions,
-            statusFilter = selectedStatusFilter,
-            periodFilter = selectedPeriodFilter
-        )
-
-        if (filteredTransactions.isEmpty()) {
-            TransactionsEmptyState(filter = selectedStatusFilter, period = selectedPeriodFilter)
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = DesignTokens.Spacing.Md, vertical = DesignTokens.Spacing.Sm),
-                verticalArrangement = Arrangement.spacedBy(DesignTokens.Spacing.Md)
-            ) {
-                items(filteredTransactions, key = { it.id }) { tx ->
-                    TransactionRow(transaction = tx)
-                }
-            }
+        
+        // 2. Stat row: three glass stat cards
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(DesignTokens.Spacing.Sm)
+        ) {
+            StatCard(
+                label = "Successful",
+                count = state.successful,
+                status = TransactionStatus.SUCCESSFUL,
+                onClick = { callbacks.onOpenTransactions("SUCCESSFUL") },
+                modifier = Modifier.weight(1f)
+            )
+            StatCard(
+                label = "Failed",
+                count = state.failed,
+                status = TransactionStatus.FAILED,
+                onClick = { callbacks.onOpenTransactions("FAILED") },
+                modifier = Modifier.weight(1f)
+            )
+            StatCard(
+                label = "Unmatched",
+                count = state.unmatched,
+                status = TransactionStatus.UNMATCHED,
+                onClick = { callbacks.onOpenTransactions("UNMATCHED") },
+                modifier = Modifier.weight(1f)
+            )
         }
-    }
-
-    if (showCrashBanner && !tapToEnable) {
-        CrashBanner(onTap = {
-            tapToEnable = true
-            onCrashBannerTap()
-        })
+        
+        Spacer(modifier = Modifier.height(DesignTokens.Spacing.Md))
+        
+        // 3. Balance card
+        BalanceCard(
+            commission = state.payoutCommission,
+            creditsLabel = state.creditsLabel,
+            valuesVisible = state.valuesVisible,
+            onToggleValues = callbacks.onToggleValues,
+            onRefresh = callbacks.onRefreshBalance,
+            balanceLoading = state.balanceLoading
+        )
+        
+        Spacer(modifier = Modifier.height(DesignTokens.Spacing.Md))
+        
+        // 4. Commission chart
+        CommissionChartCard(series = state.commission)
+        
+        Spacer(modifier = Modifier.height(DesignTokens.Spacing.Md))
+        
+        // 5. Recent transactions preview
+        RecentTransactionsPreview(
+            transactions = state.transactions,
+            totalCount = state.successful + state.failed + state.pending + state.unmatched,
+            onSeeAll = { callbacks.onOpenTransactions(null) }
+        )
+        
+        Spacer(modifier = Modifier.height(DesignTokens.Spacing.Lg))
     }
 }
 
@@ -725,7 +939,7 @@ private fun TransactionsEmptyState(filter: TransactionFilter?, period: Transacti
 
 /** R1-COMPLETE — single transaction row: glyph tile, name, offer · ago, unsigned amount, chip. */
 @Composable
-private fun TransactionRow(transaction: Transaction) {
+private fun TransactionRow(transaction: Transaction, onOpenDetail: () -> Unit = {}) {
     val statusEnum = TransactionStatus.entries.find { it.value == transaction.status } ?: TransactionStatus.UNMATCHED
     val style = forStatus(statusEnum)
     val ago = formatAgo(transaction.createdAt)
@@ -734,7 +948,7 @@ private fun TransactionRow(transaction: Transaction) {
     GlassCard(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { /* TODO: navigate to detail */ }
+            .clickable { onOpenDetail() }
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -1316,7 +1530,9 @@ private fun ProgressRing(completed: Int, total: Int) {
 private fun androidx.compose.foundation.lazy.LazyListScope.offersSection(
     state: HomeScreenState,
     callbacks: HomeScreenCallbacks,
-    now: Long
+    now: Long,
+    onAddOffer: () -> Unit,
+    onFollowUp: (Customer) -> Unit = {}
 ) {
     item { PayoutCard(state.payoutCommission) }
 
@@ -1357,7 +1573,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.offersSection(
                     color = DesignTokens.HomeTokens.LinkColor,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    modifier = Modifier.clickable { }
+                    modifier = Modifier.clickable { onAddOffer() }
                 )
             }
         }
@@ -1377,7 +1593,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.offersSection(
         }
     }
 
-    item { RepeatBuyersCard(customers = state.customers) }
+    item { RepeatBuyersCard(customers = state.customers, onFollowUp = onFollowUp) }
 
     item { SectionHeader("Recent transactions", "${state.transactions.size} total") }
 
@@ -1521,7 +1737,7 @@ private fun OfferRow(offer: Offer, onToggle: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun RepeatBuyersCard(customers: List<Customer>) {
+private fun RepeatBuyersCard(customers: List<Customer>, onFollowUp: (Customer) -> Unit = {}) {
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(text = "Repeat buyers", color = DesignTokens.LocalBingwaRoles.current.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -1580,7 +1796,7 @@ private fun RepeatBuyersCard(customers: List<Customer>) {
                                 color = DesignTokens.HomeTokens.LinkColor,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.clickable { }
+                                modifier = Modifier.clickable { onFollowUp(customer) }
                             )
                         }
                     }
