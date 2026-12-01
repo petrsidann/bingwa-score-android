@@ -164,7 +164,10 @@ data class TransactionsScreenCallbacks(
     val onFocusSchedule: (Transaction) -> Unit = {},
     val onFocusDelete: (Transaction) -> Unit = {},
     val onFocusEditUssd: (Transaction, String) -> Unit = { _, _ -> },
-    val onFocusViewAllFromNumber: (Transaction) -> Unit = {}
+    val onFocusViewAllFromNumber: (Transaction) -> Unit = {},
+    // Stage P2F3 — reschedule/pause actions for failed/queued transactions
+    val onFocusReschedule: (Transaction, Long, com.bingwascore.app.domain.RescheduleMode) -> Unit = { _, _, _ -> },
+    val onFocusPause: (Transaction) -> Unit = {}
 )
 
 /**
@@ -308,6 +311,17 @@ fun TransactionsScreen(
         onFocusEditUssd = { transaction, code -> viewModel.updateUssd(transaction, code) },
         onFocusViewAllFromNumber = { transaction ->
             phoneFilter = transaction.phoneNumber
+            selectedTransaction = null
+        },
+        // Stage P2F3 — reschedule/pause actions
+        onFocusReschedule = { transaction, scheduledAtMillis, mode ->
+            haptics.press()
+            viewModel.reschedule(transaction, scheduledAtMillis, mode)
+            selectedTransaction = null
+        },
+        onFocusPause = { transaction ->
+            haptics.press()
+            viewModel.pause(transaction)
             selectedTransaction = null
         }
     )
@@ -514,7 +528,11 @@ fun TransactionsScreenContent(
                     onSchedule = { callbacks.onFocusSchedule(sheet) },
                     onDelete = { callbacks.onFocusDelete(sheet) },
                     onEditUssd = { code -> callbacks.onFocusEditUssd(sheet, code) },
-                    onViewAllFromNumber = { callbacks.onFocusViewAllFromNumber(sheet) }
+                    onViewAllFromNumber = { callbacks.onFocusViewAllFromNumber(sheet) },
+                    onReschedule = { scheduledAtMillis, mode ->
+                        callbacks.onFocusReschedule(sheet, scheduledAtMillis, mode)
+                    },
+                    onPause = { callbacks.onFocusPause(sheet) }
                 )
             }
         }

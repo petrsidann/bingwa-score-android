@@ -73,7 +73,7 @@ object DbNameHolder {
         Transaction::class, Offer::class, Customer::class, AutoReply::class,
         AgentCommission::class, AutoRenewalEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -288,6 +288,17 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v8 → v9 (Stage P2F3 — reschedule/pause foundation). Adds the
+         * rescheduleMode column to transactions for tracking how a PAUSED
+         * transaction was scheduled (IMMEDIATE/NEXT_WINDOW/MANUAL).
+         */
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE transactions ADD COLUMN rescheduleMode TEXT")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -297,7 +308,7 @@ abstract class AppDatabase : RoomDatabase() {
                 )
                     .addMigrations(
                         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
-                        MIGRATION_6_7, MIGRATION_7_8
+                        MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9
                     )
                     .fallbackToDestructiveMigration()
                     .build()

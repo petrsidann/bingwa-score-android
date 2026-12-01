@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.AlertDialog
@@ -82,10 +83,13 @@ fun TransactionFocusSheet(
     onSchedule: () -> Unit,
     onDelete: () -> Unit,
     onEditUssd: (String) -> Unit,
-    onViewAllFromNumber: () -> Unit
+    onViewAllFromNumber: () -> Unit,
+    onReschedule: (scheduledAtMillis: Long, mode: com.bingwascore.app.domain.RescheduleMode) -> Unit = { _, _ -> },
+    onPause: () -> Unit = {}
 ) {
     val clipboard = LocalClipboardManager.current
     var editingUssd by remember { mutableStateOf(false) }
+    var showingRescheduleSheet by remember { mutableStateOf(false) }
     val haptics = rememberHaptics()
     val status = TransactionStatus.fromValue(transaction.status)
     val style = forStatus(status)
@@ -260,35 +264,77 @@ fun TransactionFocusSheet(
         Spacer(modifier = Modifier.height(18.dp))
 
         // ── Actions ───────────────────────────────────────────────────────────
+        // Stage P2F3 — failed/queued transactions get Reschedule + Pause actions
+        val isFailedOrQueued = status == TransactionStatus.FAILED ||
+            status == TransactionStatus.FAILED_ALREADY_RECOMMENDED ||
+            status == TransactionStatus.PENDING ||
+            status == TransactionStatus.PROCESSING
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // U5 — a finished sale offers neither Retry nor Complete: they are
-            // greyed and answer a tap with a reject haptic (no silent no-op).
-            SheetAction(
-                icon = Icons.Rounded.Refresh,
-                label = "Retry",
-                tint = DesignTokens.LocalBingwaRoles.current.brand,
-                enabled = rules.canRetry,
-                onReject = haptics::error,
-                modifier = Modifier.weight(1f),
-                onClick = onRetry
-            )
-            SheetAction(Icons.Rounded.Schedule, "Schedule", DesignTokens.LocalBingwaRoles.current.textSecondary, Modifier.weight(1f), onSchedule)
-            SheetAction(
-                icon = Icons.Rounded.Check,
-                label = "Complete",
-                tint = DesignTokens.LocalBingwaRoles.current.success,
-                enabled = rules.canComplete,
-                onReject = haptics::error,
-                modifier = Modifier.weight(1f),
-                onClick = onComplete
-            )
-            SheetAction(Icons.Rounded.DeleteOutline, "Delete", DesignTokens.LocalBingwaRoles.current.error, Modifier.weight(1f), onDelete)
+            if (isFailedOrQueued) {
+                // Failed/queued: show Reschedule and Pause actions
+                SheetAction(
+                    icon = Icons.Rounded.Schedule,
+                    label = "Reschedule",
+                    tint = DesignTokens.Launch.violet,
+                    modifier = Modifier.weight(1f),
+                    onClick = { showingRescheduleSheet = true }
+                )
+                SheetAction(
+                    icon = Icons.Rounded.Pause,
+                    label = "Pause",
+                    tint = DesignTokens.LocalBingwaRoles.current.textSecondary,
+                    modifier = Modifier.weight(1f),
+                    onClick = onPause
+                )
+            } else {
+                // Other statuses: show original actions
+                // U5 — a finished sale offers neither Retry nor Complete: they are
+                // greyed and answer a tap with a reject haptic (no silent no-op).
+                SheetAction(
+                    icon = Icons.Rounded.Refresh,
+                    label = "Retry",
+                    tint = DesignTokens.LocalBingwaRoles.current.brand,
+                    enabled = rules.canRetry,
+                    onReject = haptics::error,
+                    modifier = Modifier.weight(1f),
+                    onClick = onRetry
+                )
+                SheetAction(Icons.Rounded.Schedule, "Schedule", DesignTokens.LocalBingwaRoles.current.textSecondary, Modifier.weight(1f), onSchedule)
+                SheetAction(
+                    icon = Icons.Rounded.Check,
+                    label = "Complete",
+                    tint = DesignTokens.LocalBingwaRoles.current.success,
+                    enabled = rules.canComplete,
+                    onReject = haptics::error,
+                    modifier = Modifier.weight(1f),
+                    onClick = onComplete
+                )
+                SheetAction(Icons.Rounded.DeleteOutline, "Delete", DesignTokens.LocalBingwaRoles.current.error, Modifier.weight(1f), onDelete)
+            }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
+    }
+
+    // Stage P2F3 — Reschedule sheet (rendered inline as a bottom-sheet overlay)
+    if (showingRescheduleSheet) {
+        androidx.compose.foundation.layout.Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 16.dp)
+        ) {
+            RescheduleSheet(
+                onDismiss = { showingRescheduleSheet = false },
+                onConfirm = { scheduledAtMillis, mode ->
+                    onReschedule(scheduledAtMillis, mode)
+                    showingRescheduleSheet = false
+                }
+            )
+        }
     }
 
 if (editingUssd) {
