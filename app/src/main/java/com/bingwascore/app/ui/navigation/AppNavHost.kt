@@ -431,7 +431,7 @@ fun MainScreen(remoteHttpClient: RemoteHttpClient, navController: NavHostControl
                                 )
                                 "smartfollowup" -> AutoRepliesScreen()
                                 "autopilot" -> EngageBotScreen()
-                                "agentportal" -> MyStoreScreen()
+                                "agentportal" -> MyStoreScreen(navController = navController)
                                 "mesh" -> MeshScreen()
                                 "coupon" -> RedeemCouponScreen()
                                 "settings" -> SettingsScreen(
@@ -444,7 +444,7 @@ fun MainScreen(remoteHttpClient: RemoteHttpClient, navController: NavHostControl
                                 )
                                 "announcements" -> AnnouncementsScreen()
                                 "myscore" -> ScoreScreen()
-                                "community" -> CommunityScreen()
+                                "community" -> CommunityScreen(navController = navController)
                                 "myplan" -> MyPlanScreen()
                                 "diplomatics" -> DiplomaticsScreen()
                                 "referral" -> ReferralScreen()

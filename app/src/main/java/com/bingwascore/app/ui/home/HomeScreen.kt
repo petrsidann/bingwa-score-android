@@ -112,6 +112,7 @@ import com.bingwascore.app.ui.theme.DesignTokens
 import com.bingwascore.app.ui.theme.SemanticBlue
 import com.bingwascore.app.ui.transactions.TransactionFilter
 import com.bingwascore.app.ui.transactions.TransactionRange
+import com.bingwascore.app.ui.transactions.TransactionFocusSheet
 import com.bingwascore.app.util.CrashHandler
 import com.bingwascore.app.util.Haptics
 import com.bingwascore.app.util.formatCustomerName
@@ -238,6 +239,11 @@ fun HomeScreen(
     val meshConnected by viewModel.userPreferences.meshConnected.collectAsStateWithLifecycle(false)
     var valuesVisible by remember { mutableStateOf(false) }
     var permissionsMissing by remember { mutableStateOf(missingPermissions(context)) }
+    var showAddOfferSheet by remember { mutableStateOf(false) }
+    var showCustomerDetailSheet by remember { mutableStateOf(false) }
+    var selectedCustomerForDetail by remember { mutableStateOf<com.bingwascore.app.data.local.Customer?>(null) }
+    var showTransactionFocusSheet by remember { mutableStateOf(false) }
+    var selectedTransactionForFocus by remember { mutableStateOf<Transaction?>(null) }
 
     val ladderEngineArmed by viewModel.ladderEngineArmed.collectAsStateWithLifecycle()
     val ladderTestDriveDone by viewModel.ladderTestDriveDone.collectAsStateWithLifecycle()
@@ -933,7 +939,7 @@ private fun TransactionsEmptyState(filter: TransactionFilter?, period: Transacti
 
 /** R1-COMPLETE — single transaction row: glyph tile, name, offer · ago, unsigned amount, chip. */
 @Composable
-private fun TransactionRow(transaction: Transaction) {
+private fun TransactionRow(transaction: Transaction, onOpenDetail: () -> Unit = {}) {
     val statusEnum = TransactionStatus.entries.find { it.value == transaction.status } ?: TransactionStatus.UNMATCHED
     val style = forStatus(statusEnum)
     val ago = formatAgo(transaction.createdAt)
@@ -942,7 +948,7 @@ private fun TransactionRow(transaction: Transaction) {
     GlassCard(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { /* TODO: navigate to detail */ }
+            .clickable { onOpenDetail() }
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -1524,7 +1530,9 @@ private fun ProgressRing(completed: Int, total: Int) {
 private fun androidx.compose.foundation.lazy.LazyListScope.offersSection(
     state: HomeScreenState,
     callbacks: HomeScreenCallbacks,
-    now: Long
+    now: Long,
+    onAddOffer: () -> Unit,
+    onFollowUp: (Customer) -> Unit = {}
 ) {
     item { PayoutCard(state.payoutCommission) }
 
@@ -1565,7 +1573,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.offersSection(
                     color = DesignTokens.HomeTokens.LinkColor,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    modifier = Modifier.clickable { }
+                    modifier = Modifier.clickable { onAddOffer() }
                 )
             }
         }
@@ -1585,7 +1593,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.offersSection(
         }
     }
 
-    item { RepeatBuyersCard(customers = state.customers) }
+    item { RepeatBuyersCard(customers = state.customers, onFollowUp = onFollowUp) }
 
     item { SectionHeader("Recent transactions", "${state.transactions.size} total") }
 
@@ -1729,7 +1737,7 @@ private fun OfferRow(offer: Offer, onToggle: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun RepeatBuyersCard(customers: List<Customer>) {
+private fun RepeatBuyersCard(customers: List<Customer>, onFollowUp: (Customer) -> Unit = {}) {
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(text = "Repeat buyers", color = DesignTokens.LocalBingwaRoles.current.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -1788,7 +1796,7 @@ private fun RepeatBuyersCard(customers: List<Customer>) {
                                 color = DesignTokens.HomeTokens.LinkColor,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.clickable { }
+                                modifier = Modifier.clickable { onFollowUp(customer) }
                             )
                         }
                     }
