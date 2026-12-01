@@ -105,3 +105,34 @@ enum class ProcessingActivity(val value: String, val notificationText: String) {
             entries.firstOrNull { it.value == value } ?: IDLE
     }
 }
+
+/**
+ * Stage P2F3 — Reschedule mode for failed/queued transactions.
+ *
+ * - IMMEDIATE: retry now (un-pause).
+ * - NEXT_WINDOW: schedule for the next dialing window (engine-defined).
+ * - MANUAL: user picks an exact date/time.
+ */
+enum class RescheduleMode(val value: String) {
+    IMMEDIATE("IMMEDIATE"),
+    NEXT_WINDOW("NEXT_WINDOW"),
+    MANUAL("MANUAL");
+
+    companion object {
+        fun fromValue(value: String?): RescheduleMode =
+            entries.firstOrNull { it.value == value } ?: IMMEDIATE
+    }
+}
+
+/**
+ * Stage P2F3 — Reschedule metadata attached to a PAUSED transaction.
+ *
+ * @param parentTransactionId The original transaction that was rescheduled.
+ * @param time The scheduled timestamp (epoch millis) when this should be retried.
+ * @param rescheduleMode How the reschedule was triggered.
+ */
+data class RescheduleInfo(
+    val parentTransactionId: String,
+    val time: Long,
+    val rescheduleMode: RescheduleMode
+)

@@ -5,7 +5,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bingwascore.app.data.local.Transaction
 import com.bingwascore.app.data.repository.TransactionRepository
+import com.bingwascore.app.domain.RescheduleMode
 import com.bingwascore.app.domain.TransactionStatus
+import com.bingwascore.app.domain.usecase.RescheduleTransactionUseCase
 import com.bingwascore.app.util.formatCustomerName
 import com.bingwascore.app.utils.CsvEscapes
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -98,7 +100,8 @@ enum class TransactionRange(val label: String) {
 @HiltViewModel
 class TransactionsViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val transactionRepository: TransactionRepository
+    private val transactionRepository: TransactionRepository,
+    private val rescheduleTransactionUseCase: RescheduleTransactionUseCase
 ) : ViewModel() {
 
     private val _filter = MutableStateFlow(TransactionFilter.ALL)
@@ -325,6 +328,32 @@ class TransactionsViewModel @Inject constructor(
         }
     }
 
+    /** Stage P2F3 — Reschedule a failed/queued transaction with a specific mode and time. */
+    fun reschedule(transaction: Transaction, scheduledAtMillis: Long, mode: RescheduleMode) {
+        viewModelScope.launch {
+            try {
+                rescheduleTransactionUseCase(transaction.id, scheduledAtMillis, mode)
+                _events.tryEmit("Transaction rescheduled for ${formatDateTime(scheduledAtMillis)}")
+            } catch (t: Throwable) {
+                Timber.e(t, "Reschedule failed for %s", transaction.id)
+                _events.tryEmit("Could not reschedule: ${t.message ?: "unknown error"}")
+            }
+        }
+    }
+
+    /** Stage P2F3 — Pause a transaction (set to PAUSED with immediate schedule). */
+    fun pause(transaction: Transaction) {
+        viewModelScope.launch {
+            try {
+                rescheduleTransactionUseCase(transaction.id, System.currentTimeMillis(), RescheduleMode.IMMEDIATE)
+                _events.tryEmit("Transaction paused")
+            } catch (t: Throwable) {
+                Timber.e(t, "Pause failed for %s", transaction.id)
+                _events.tryEmit("Could not pause: ${t.message ?: "unknown error"}")
+            }
+        }
+    }
+
     fun delete(transaction: Transaction) {
         viewModelScope.launch {
             transactionRepository.deleteById(transaction.id)
@@ -390,6 +419,11 @@ class TransactionsViewModel @Inject constructor(
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
+
+        private fun formatDateTime(millis: Long): String {
+            val dateFormat = SimpleDateFormat("MMM dd, yyyy 'at' HH:mm", Locale.getDefault())
+            return dateFormat.format(Date(millis))
+        }
 
         private fun buildCsv(transactions: List<Transaction>): String {
             val iso = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)

@@ -32,6 +32,8 @@ data class Transaction(
     val status: String,
     val createdAt: Long,
     val scheduledAt: Long? = null,
+    /** Stage P2F3 — reschedule mode (IMMEDIATE/NEXT_WINDOW/MANUAL) for PAUSED transactions. */
+    val rescheduleMode: String? = null,
     val mpesaReceipt: String? = null,
     val errorMessage: String? = null,
     val retryCount: Int = 0,
