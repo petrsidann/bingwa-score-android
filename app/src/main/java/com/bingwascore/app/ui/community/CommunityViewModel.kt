@@ -60,4 +60,18 @@ class CommunityViewModel @Inject constructor() : ViewModel() {
             }
         )
     }
+
+    fun addPost(text: String) {
+        if (text.isBlank()) return
+        val newPost = CommunityPost(
+            author = "You",
+            initials = "YO",
+            body = text,
+            likes = 0,
+            liked = false
+        )
+        _state.value = _state.value.copy(
+            posts = listOf(newPost) + _state.value.posts
+        )
+    }
 }

@@ -495,7 +495,7 @@ fun SettingsScreen(
                         subtitle = "",
                         checked = processSitelinkMessages,
                         onCheckedChange = viewModel::setProcessSitelinkMessages,
-                        last = onAutoRenewalsClick == null
+                        last = false
                     )
                     if (onAutoRenewalsClick != null) {
                         SettingsRow(
@@ -506,6 +506,12 @@ fun SettingsScreen(
                                 Text("Open", color = DesignTokens.LocalBingwaRoles.current.brand, fontSize = 11.sp)
                             },
                             onClick = onAutoRenewalsClick,
+                            last = true
+                        )
+                    } else {
+                        SettingsNavRow(
+                            title = "Auto-renewals",
+                            onClick = { /* Navigate to auto-renewals */ },
                             last = true
                         )
                     }
@@ -524,33 +530,8 @@ fun SettingsScreen(
                         subtitle = "Add every completed buyer to the book",
                         checked = customersAutosave,
                         onCheckedChange = viewModel::setCustomersAutosave,
-                        last = true
+                        last = false
                     )
-                }
-            }
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // S3.2 MESSAGE PROCESSING group
-            GlassCard(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)
-            ) {
-                Column {
-                    SectionLabel("MESSAGE PROCESSING")
-                    SettingsNavRow(
-                        title = "Auto-renewals",
-                        onClick = { /* Navigate to auto-renewals */ },
-                        last = true
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // CUSTOMERS BOOK group
-            GlassCard(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)
-            ) {
-                Column {
-                    SectionLabel("CUSTOMERS BOOK")
                     SettingsNavRow(
                         title = "Blacklist",
                         onClick = onOpenBlacklist,

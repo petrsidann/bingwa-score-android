@@ -15,8 +15,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Favorite
@@ -25,24 +28,35 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavController
+import com.bingwascore.app.ui.components.GlassBottomSheet
 import com.bingwascore.app.ui.glass.GlassCard
 import com.bingwascore.app.ui.components.CircularHead
 import com.bingwascore.app.ui.theme.DesignTokens
 import com.bingwascore.app.util.screenEnter
 
 @Composable
-fun CommunityScreen(viewModel: CommunityViewModel = hiltViewModel()) {
+fun CommunityScreen(
+    navController: NavController,
+    viewModel: CommunityViewModel = hiltViewModel()
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    var showComposeSheet by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -63,7 +77,7 @@ fun CommunityScreen(viewModel: CommunityViewModel = hiltViewModel()) {
                 tint = DesignTokens.LocalBingwaRoles.current.textPrimary,
                 modifier = Modifier
                     .size(24.dp)
-                    .clickable { /* Navigate back */ }
+                    .clickable { navController.popBackStack() }
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
@@ -110,7 +124,7 @@ fun CommunityScreen(viewModel: CommunityViewModel = hiltViewModel()) {
                         color = DesignTokens.LocalBingwaRoles.current.brand,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clickable { /* Open compose sheet */ }
+                        modifier = Modifier.clickable { showComposeSheet = true }
                     )
                 }
             }
@@ -122,6 +136,16 @@ fun CommunityScreen(viewModel: CommunityViewModel = hiltViewModel()) {
                 }
             }
         }
+    }
+
+    if (showComposeSheet) {
+        ComposePostSheet(
+            onDismiss = { showComposeSheet = false },
+            onPost = { text ->
+                viewModel.addPost(text)
+                showComposeSheet = false
+            }
+        )
     }
 }
 
@@ -192,6 +216,78 @@ private fun PostRow(post: CommunityPost, onLike: () -> Unit) {
                     color = if (post.liked) Color(0xFF9F1239) else DesignTokens.LocalBingwaRoles.current.textPrimary.copy(alpha = 0.5f),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ComposePostSheet(onDismiss: () -> Unit, onPost: (String) -> Unit) {
+    var text by remember { mutableStateOf("") }
+
+    GlassBottomSheet(visible = true, onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 28.dp)
+        ) {
+            Text(
+                "New post",
+                color = DesignTokens.LocalBingwaRoles.current.textPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                "Share a tip or win with your fellow agents",
+                color = DesignTokens.LocalBingwaRoles.current.textPrimary.copy(alpha = 0.5f),
+                fontSize = 12.sp
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+
+            val shape = RoundedCornerShape(14.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(DesignTokens.LocalBingwaRoles.current.card)
+                    .padding(14.dp)
+            ) {
+                BasicTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    textStyle = TextStyle(
+                        color = DesignTokens.LocalBingwaRoles.current.textPrimary,
+                        fontSize = 14.sp
+                    ),
+                    cursorBrush = SolidColor(DesignTokens.LocalBingwaRoles.current.brand),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (text.isEmpty()) {
+                    Text(
+                        "What's on your mind?",
+                        color = DesignTokens.LocalBingwaRoles.current.textSecondary,
+                        fontSize = 14.sp
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            val valid = text.isNotBlank()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                Text(
+                    "Post",
+                    color = if (valid) DesignTokens.LocalBingwaRoles.current.brand else DesignTokens.LocalBingwaRoles.current.textSecondary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clickable(enabled = valid) { if (valid) onPost(text) }
+                        .padding(8.dp)
                 )
             }
         }
