@@ -56,7 +56,7 @@ fun RescheduleSheet(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 16.dp)
+            .padding(horizontal = DesignTokens.Spacing.Lg, vertical = DesignTokens.Spacing.Md)
     ) {
         Text(
             "Reschedule transaction",
@@ -65,7 +65,7 @@ fun RescheduleSheet(
             fontWeight = FontWeight.Bold
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(DesignTokens.Spacing.Sm))
 
         Text(
             "When should we retry this?",
@@ -73,12 +73,12 @@ fun RescheduleSheet(
             fontSize = BingwaType.Label
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(DesignTokens.Spacing.Md))
 
         // Mode selection pills
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(DesignTokens.Spacing.Sm)
         ) {
             ModePill(
                 label = "Now",
@@ -105,15 +105,15 @@ fun RescheduleSheet(
 
         // Manual time picker (only visible when MANUAL is selected)
         if (selectedMode == RescheduleMode.MANUAL) {
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(DesignTokens.Spacing.Md))
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(DesignTokens.Shape.RadiusMd))
                     .background(roles.card)
-                    .border(1.dp, roles.border, RoundedCornerShape(DesignTokens.Shape.RadiusMd))
-                    .padding(14.dp)
+                    .border(DesignTokens.Spacing.Xs, roles.border, RoundedCornerShape(DesignTokens.Shape.RadiusMd))
+                    .padding(DesignTokens.Spacing.Sm)
                     .clickable {
                         // In a real implementation, this would open a DatePickerDialog
                         // For now, increment by 1 hour as a placeholder
@@ -126,14 +126,14 @@ fun RescheduleSheet(
                         color = roles.textSecondary,
                         fontSize = BingwaType.Caption
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(DesignTokens.Spacing.Xs))
                     Text(
                         formatDateTime(pickedTime),
                         color = roles.textPrimary,
                         fontSize = BingwaType.Body,
                         fontWeight = FontWeight.SemiBold
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(DesignTokens.Spacing.Xs))
                     Text(
                         "Tap to adjust (+1 hour)",
                         color = roles.brand,
@@ -142,14 +142,14 @@ fun RescheduleSheet(
                 }
             }
         } else if (selectedMode == RescheduleMode.NEXT_WINDOW) {
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(DesignTokens.Spacing.Md))
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(DesignTokens.Shape.RadiusMd))
                     .background(roles.card)
-                    .padding(14.dp)
+                    .padding(DesignTokens.Spacing.Sm)
             ) {
                 Column {
                     Text(
@@ -157,7 +157,7 @@ fun RescheduleSheet(
                         color = roles.textSecondary,
                         fontSize = BingwaType.Caption
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(DesignTokens.Spacing.Xs))
                     Text(
                         formatDateTime(pickedTime),
                         color = roles.textPrimary,
@@ -168,7 +168,7 @@ fun RescheduleSheet(
             }
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(DesignTokens.Spacing.Lg))
 
         // Confirm button
         Box(
@@ -195,7 +195,7 @@ fun RescheduleSheet(
             )
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(DesignTokens.Spacing.Sm))
     }
 }
 
