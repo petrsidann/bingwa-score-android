@@ -150,6 +150,10 @@ data class HomeScreenState(
     val scheduled: Int = 0,
     val paused: Int = 0,
     val commission: List<Double> = List(7) { 0.0 },
+    val commissionPrevious: List<Double> = emptyList(),
+    val commissionLabels: List<String> = listOf("M", "T", "W", "T", "F", "S", "S"),
+    val commissionTodayIndex: Int = 6,
+    val chartRange: HomeViewModel.ChartRange = HomeViewModel.ChartRange.D7,
     val airtimeToday: Double = 0.0,
     val balance: Double? = null,
     val balanceLoading: Boolean = false,
@@ -176,6 +180,7 @@ data class HomeScreenState(
 
 data class HomeScreenCallbacks(
     val onOpenTransactions: (String?) -> Unit = {},
+    val onChartRangeChange: (HomeViewModel.ChartRange) -> Unit = {},
     val onOpenMyPlan: () -> Unit = {},
     val onOpenDiplomatics: () -> Unit = {},
     val onOpenDial: () -> Unit = {},
@@ -217,7 +222,11 @@ fun HomeScreen(
     val unmatched by viewModel.unmatchedCount.collectAsStateWithLifecycle()
     val scheduled by viewModel.scheduledCount.collectAsStateWithLifecycle()
     val paused by viewModel.pausedCount.collectAsStateWithLifecycle()
-    val commission by viewModel.weeklyCommissionByDay.collectAsStateWithLifecycle()
+    val commission by viewModel.commissionSeries.collectAsStateWithLifecycle()
+    val commissionPrevious by viewModel.previousCommissionSeries.collectAsStateWithLifecycle()
+    val commissionLabels by viewModel.commissionLabels.collectAsStateWithLifecycle()
+    val commissionTodayIndex by viewModel.commissionTodayIndex.collectAsStateWithLifecycle()
+    val chartRange by viewModel.chartRange.collectAsStateWithLifecycle()
     val airtimeToday by viewModel.airtimeUsedToday.collectAsStateWithLifecycle()
     val balance by viewModel.balance.collectAsStateWithLifecycle()
     val balanceLoading by viewModel.balanceLoading.collectAsStateWithLifecycle()
@@ -334,6 +343,10 @@ fun HomeScreen(
         scheduled = scheduled,
         paused = paused,
         commission = commission,
+        commissionPrevious = commissionPrevious,
+        commissionLabels = commissionLabels,
+        commissionTodayIndex = commissionTodayIndex,
+        chartRange = chartRange,
         airtimeToday = airtimeToday,
         balance = balance,
         balanceLoading = balanceLoading,
@@ -360,6 +373,7 @@ fun HomeScreen(
 
     val callbacks = HomeScreenCallbacks(
         onOpenTransactions = onOpenTransactions,
+        onChartRangeChange = { viewModel.setChartRange(it) },
         onOpenMyPlan = onOpenMyPlan,
         onOpenDiplomatics = onOpenDiplomatics,
         onOpenDial = onOpenDial,
@@ -660,8 +674,15 @@ fun HomeScreenContent(
         
         Spacer(modifier = Modifier.height(DesignTokens.Spacing.Md))
         
-        // 4. Commission chart
-        CommissionChartCard(series = state.commission)
+        // 4. Commission chart (FINAL-A A5)
+        CommissionChartCard(
+            series = state.commission,
+            previousSeries = state.commissionPrevious,
+            labels = state.commissionLabels,
+            todayIndex = state.commissionTodayIndex,
+            range = state.chartRange,
+            onRangeChange = callbacks.onChartRangeChange
+        )
         
         Spacer(modifier = Modifier.height(DesignTokens.Spacing.Md))
         
