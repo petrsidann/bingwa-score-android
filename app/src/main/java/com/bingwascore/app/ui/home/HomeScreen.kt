@@ -966,13 +966,13 @@ private fun StatusChip(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = "$count",
-                color = if (selected) Color.White else style.chipColor,
+                color = if (selected) DesignTokens.Role.Obsidian.textPrimary else style.chipColor,
                 fontSize = DesignTokens.Typography.Headline.fontSize,
                 fontWeight = FontWeight.Bold
             )
             Text(
                 text = label,
-                color = if (selected) Color.White.copy(alpha = 0.8f) else DesignTokens.LocalBingwaRoles.current.textSecondary,
+                color = if (selected) DesignTokens.Role.Obsidian.textPrimary.copy(alpha = 0.8f) else DesignTokens.LocalBingwaRoles.current.textSecondary,
                 fontSize = 9.sp,
                 maxLines = 1
             )
@@ -1214,12 +1214,12 @@ private fun HeroSection(state: HomeScreenState, callbacks: HomeScreenCallbacks) 
             .background(DesignTokens.HomeTokens.HeroBackground)
             .drawBehind {
                 drawCircle(
-                    color = Color(0xFF7C3AED).copy(alpha = 0.38f),
+                    color = DesignTokens.HomeTokens.HeroOrbViolet.copy(alpha = 0.38f),
                     radius = size.width * 0.45f,
                     center = Offset(size.width * 0.9f, size.height * 0.02f)
                 )
                 drawCircle(
-                    color = Color(0xFFA4F510).copy(alpha = 0.16f),
+                    color = DesignTokens.HomeTokens.HeroOrbLime.copy(alpha = 0.16f),
                     radius = size.width * 0.38f,
                     center = Offset(size.width * 0.02f, size.height * 0.98f)
                 )
@@ -1369,7 +1369,7 @@ private fun CreditsBox(expiry: Long, planName: String, onClick: () -> Unit) {
         modifier = Modifier
             .width(DesignTokens.HomeTokens.CredboxWidth)
             .clip(shape)
-            .background(Color(0x1AFFFFFF))
+            .background(DesignTokens.HomeTokens.CredboxFill)
             .border(1.dp, DesignTokens.HomeTokens.CredboxBorder, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = DesignTokens.HomeTokens.CredboxPaddingHorizontal, vertical = DesignTokens.HomeTokens.CredboxPaddingVertical)
@@ -1862,7 +1862,7 @@ private fun PayoutCard(commission: Double, onClick: () -> Unit = {}) {
                         .align(Alignment.CenterEnd)
                         .width(DesignTokens.HomeTokens.PayoutBarGoalTickWidth)
                         .fillMaxHeight()
-                        .background(Color(0xFF0B0B10).copy(alpha = 0.5f))
+                        .background(DesignTokens.HomeTokens.HeroBackground.copy(alpha = 0.5f))
                 )
             }
         }
@@ -1897,7 +1897,7 @@ private fun OfferRow(offer: Offer, onToggle: (Boolean) -> Unit) {
                     .size(DesignTokens.HomeTokens.TglKnobSize)
                     .offset(x = knobOffset)
                     .clip(CircleShape)
-                    .background(Color(0xFF0B0B10))
+                    .background(DesignTokens.HomeTokens.HeroBackground)
                     .align(Alignment.CenterStart)
             )
         }
@@ -2096,7 +2096,7 @@ private fun ToggleRow(title: String, caption: String? = null) {
                     .size(DesignTokens.HomeTokens.TglKnobSize)
                     .offset(x = if (on) DesignTokens.HomeTokens.TglWidth - DesignTokens.HomeTokens.TglKnobSize - 3.dp else 3.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF0B0B10))
+                    .background(DesignTokens.HomeTokens.HeroBackground)
                     .align(Alignment.CenterStart)
             )
         }

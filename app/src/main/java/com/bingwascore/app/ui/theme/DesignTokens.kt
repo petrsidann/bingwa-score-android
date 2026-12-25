@@ -290,6 +290,9 @@ object DesignTokens {
 
     object HomeTokens {
         val HeroBackground = ComposeColor(0xFF0B0B10)
+        val HeroOrbViolet = ComposeColor(0xFF7C3AED)
+        val HeroOrbLime = ComposeColor(0xFFA4F510)
+        val CredboxFill = ComposeColor(0x1AFFFFFF)
         val HeroRadius = 26.dp
         val HeroPadding = 16.dp
         val HRowGap = 10.dp
