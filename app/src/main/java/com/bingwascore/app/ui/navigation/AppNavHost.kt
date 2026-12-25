@@ -459,6 +459,7 @@ fun MainScreen(remoteHttpClient: RemoteHttpClient, navController: NavHostControl
                                     },
                                     onOpenMyPlan = { selectedDrawerIndex = MY_PLAN_DRAWER_INDEX },
                                     onOpenDiplomatics = { selectedDrawerIndex = DIPLOMATICS_DRAWER_INDEX },
+                                    onOpenDial = { showDialer = true },
                                     onOpenManage = { showManage = true }
                                 )
                                 "offers" -> OffersScreen()
