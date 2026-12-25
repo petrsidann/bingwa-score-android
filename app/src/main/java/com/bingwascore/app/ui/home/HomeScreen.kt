@@ -664,14 +664,22 @@ private fun RecentTransactionsPreview(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Transaction rows (max 4)
+        // Transaction rows (max 4). FINAL-A A7 — real empty copy, never a placeholder.
         if (transactions.isEmpty()) {
-            Text(
-                text = "No transactions yet - your first dial lands here",
-                color = DesignTokens.LocalBingwaRoles.current.textSecondary,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(vertical = 16.dp)
-            )
+            Column(modifier = Modifier.padding(vertical = 16.dp)) {
+                Text(
+                    text = "Nothing yet — every bundle you dial lands here.",
+                    color = DesignTokens.LocalBingwaRoles.current.textPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Dial your first bundle and this list starts keeping score.",
+                    color = DesignTokens.LocalBingwaRoles.current.textSecondary,
+                    fontSize = 12.sp
+                )
+            }
         } else {
             val now = System.currentTimeMillis() / CLOCK_BUCKET_MILLIS * CLOCK_BUCKET_MILLIS
             transactions.take(4).forEachIndexed { index, tx ->
