@@ -101,6 +101,7 @@ import com.bingwascore.app.data.local.Transaction
 import com.bingwascore.app.domain.EngineState
 import com.bingwascore.app.domain.ThemeMode
 import com.bingwascore.app.domain.TransactionStatus
+import com.bingwascore.app.ui.components.GlassBottomSheet
 import com.bingwascore.app.ui.components.GlassCard
 import com.bingwascore.app.ui.components.GlassDialog
 import com.bingwascore.app.ui.components.GlassPill
@@ -110,9 +111,11 @@ import com.bingwascore.app.ui.components.forStatus
 import com.bingwascore.app.ui.components.ToastType
 import com.bingwascore.app.ui.theme.DesignTokens
 import com.bingwascore.app.ui.theme.SemanticBlue
+import com.bingwascore.app.ui.customers.CustomerDetailSheet
 import com.bingwascore.app.ui.transactions.TransactionFilter
 import com.bingwascore.app.ui.transactions.TransactionRange
 import com.bingwascore.app.ui.transactions.TransactionFocusSheet
+import com.bingwascore.app.ui.transactions.clientStatsFor
 import com.bingwascore.app.util.CrashHandler
 import com.bingwascore.app.util.Haptics
 import com.bingwascore.app.util.formatCustomerName
@@ -181,6 +184,8 @@ data class HomeScreenState(
 data class HomeScreenCallbacks(
     val onOpenTransactions: (String?) -> Unit = {},
     val onChartRangeChange: (HomeViewModel.ChartRange) -> Unit = {},
+    val onOpenCustomerDetail: (Customer) -> Unit = {},
+    val onOpenTransactionFocus: (Transaction) -> Unit = {},
     val onOpenMyPlan: () -> Unit = {},
     val onOpenDiplomatics: () -> Unit = {},
     val onOpenDial: () -> Unit = {},
@@ -374,6 +379,14 @@ fun HomeScreen(
     val callbacks = HomeScreenCallbacks(
         onOpenTransactions = onOpenTransactions,
         onChartRangeChange = { viewModel.setChartRange(it) },
+        onOpenCustomerDetail = { customer ->
+            selectedCustomerForDetail = customer
+            showCustomerDetailSheet = true
+        },
+        onOpenTransactionFocus = { tx ->
+            selectedTransactionForFocus = tx
+            showTransactionFocusSheet = true
+        },
         onOpenMyPlan = onOpenMyPlan,
         onOpenDiplomatics = onOpenDiplomatics,
         onOpenDial = onOpenDial,
@@ -405,6 +418,69 @@ fun HomeScreen(
 
     if (showDiagnosticsDialog) {
         EngineDiagnosticsDialog(onDismiss = { showDiagnosticsDialog = false })
+    }
+
+    // FINAL-A A6 — repeat-buyer row -> the same customer detail sheet as Customers.
+    val detailCustomer = selectedCustomerForDetail
+    GlassBottomSheet(
+        visible = showCustomerDetailSheet && detailCustomer != null,
+        onDismiss = {
+            showCustomerDetailSheet = false
+            selectedCustomerForDetail = null
+        }
+    ) {
+        if (detailCustomer != null) {
+            val stats by viewModel.customerStats(detailCustomer.phoneNumber)
+                .collectAsStateWithLifecycle()
+            CustomerDetailSheet(
+                customer = detailCustomer,
+                stats = stats,
+                onClose = {
+                    showCustomerDetailSheet = false
+                    selectedCustomerForDetail = null
+                },
+                onToggleBlacklist = { viewModel.toggleCustomerBlacklist(detailCustomer) }
+            )
+        }
+    }
+
+    // FINAL-A A6 — recent tx row -> the full focus sheet with live actions.
+    val focusTx = selectedTransactionForFocus
+    GlassBottomSheet(
+        visible = showTransactionFocusSheet && focusTx != null,
+        onDismiss = {
+            showTransactionFocusSheet = false
+            selectedTransactionForFocus = null
+        }
+    ) {
+        if (focusTx != null) {
+            val allRows by viewModel.allTransactions.collectAsStateWithLifecycle()
+            TransactionFocusSheet(
+                transaction = focusTx,
+                stats = remember(focusTx.id, allRows.size) { clientStatsFor(allRows, focusTx.phoneNumber) },
+                onRetry = {
+                    viewModel.retryTransaction(focusTx)
+                    showTransactionFocusSheet = false
+                },
+                onComplete = {
+                    viewModel.completeTransaction(focusTx)
+                    showTransactionFocusSheet = false
+                },
+                onSchedule = {
+                    viewModel.scheduleTransaction(focusTx)
+                    showTransactionFocusSheet = false
+                },
+                onDelete = {
+                    viewModel.deleteTransaction(focusTx)
+                    showTransactionFocusSheet = false
+                },
+                onEditUssd = { code -> viewModel.updateTransactionUssd(focusTx, code) },
+                onViewAllFromNumber = {
+                    showTransactionFocusSheet = false
+                    onOpenTransactions(null)
+                }
+            )
+        }
     }
 }
 
@@ -548,6 +624,7 @@ private fun RecentTransactionsPreview(
     transactions: List<Transaction>,
     totalCount: Int,
     onSeeAll: () -> Unit,
+    onOpenTransaction: (Transaction) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier) {
@@ -596,8 +673,14 @@ private fun RecentTransactionsPreview(
                 modifier = Modifier.padding(vertical = 16.dp)
             )
         } else {
+            val now = System.currentTimeMillis() / CLOCK_BUCKET_MILLIS * CLOCK_BUCKET_MILLIS
             transactions.take(4).forEachIndexed { index, tx ->
-                HomeTransactionRow(tx = tx, showDivider = index < 3)
+                HomeTransactionRow(
+                    tx = tx,
+                    now = now,
+                    showDivider = index < 3,
+                    onClick = { onOpenTransaction(tx) }
+                )
             }
         }
     }
@@ -683,16 +766,34 @@ fun HomeScreenContent(
             range = state.chartRange,
             onRangeChange = callbacks.onChartRangeChange
         )
-        
+
         Spacer(modifier = Modifier.height(DesignTokens.Spacing.Md))
-        
-        // 5. Recent transactions preview
+
+        // 5. Payout card — taps drill into the successful ledger (FINAL-A A6)
+        PayoutCard(
+            commission = state.payoutCommission,
+            onClick = { callbacks.onOpenTransactions(TransactionStatus.SUCCESSFUL.value) }
+        )
+
+        Spacer(modifier = Modifier.height(DesignTokens.Spacing.Md))
+
+        // 6. Repeat buyers — a row opens the customer detail sheet (FINAL-A A6)
+        RepeatBuyersCard(
+            customers = state.customers,
+            onFollowUp = callbacks.onOpenCustomerDetail,
+            onOpenDetail = callbacks.onOpenCustomerDetail
+        )
+
+        Spacer(modifier = Modifier.height(DesignTokens.Spacing.Md))
+
+        // 7. Recent transactions preview
         RecentTransactionsPreview(
             transactions = state.transactions,
             totalCount = state.successful + state.failed + state.pending + state.unmatched,
-            onSeeAll = { callbacks.onOpenTransactions(null) }
+            onSeeAll = { callbacks.onOpenTransactions(null) },
+            onOpenTransaction = callbacks.onOpenTransactionFocus
         )
-        
+
         Spacer(modifier = Modifier.height(DesignTokens.Spacing.Lg))
     }
 }
@@ -1678,7 +1779,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.offersSection(
 }
 
 @Composable
-private fun PayoutCard(commission: Double) {
+private fun PayoutCard(commission: Double, onClick: () -> Unit = {}) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -1704,7 +1805,7 @@ private fun PayoutCard(commission: Double) {
     val goal = 1000.0
     val progress = (commission / goal).toFloat().coerceIn(0f, 1f)
 
-    GlassCard(modifier = Modifier.fillMaxWidth()) {
+    GlassCard(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(text = "Payout day", color = DesignTokens.LocalBingwaRoles.current.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
@@ -1796,7 +1897,11 @@ private fun OfferRow(offer: Offer, onToggle: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun RepeatBuyersCard(customers: List<Customer>, onFollowUp: (Customer) -> Unit = {}) {
+private fun RepeatBuyersCard(
+    customers: List<Customer>,
+    onFollowUp: (Customer) -> Unit = {},
+    onOpenDetail: (Customer) -> Unit = {}
+) {
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(text = "Repeat buyers", color = DesignTokens.LocalBingwaRoles.current.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -1810,6 +1915,7 @@ private fun RepeatBuyersCard(customers: List<Customer>, onFollowUp: (Customer) -
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clickable { onOpenDetail(customer) }
                             .padding(vertical = 6.dp)
                     ) {
                         Box(
@@ -2029,14 +2135,19 @@ private fun SectionHeader(title: String, trailing: String) {
 private fun HomeTransactionRow(
     tx: Transaction,
     now: Long = System.currentTimeMillis(),
-    showDivider: Boolean = false
+    showDivider: Boolean = false,
+    onClick: () -> Unit = {}
 ) {
     val status = TransactionStatus.fromValue(tx.status)
     val style = forStatus(status)
     Column {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().height(HOME_ROW_HEIGHT).padding(horizontal = 12.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(HOME_ROW_HEIGHT)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 12.dp)
         ) {
             Box(
                 modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(style.chipColor),

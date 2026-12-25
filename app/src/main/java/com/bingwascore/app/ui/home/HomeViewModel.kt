@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.bingwascore.app.data.local.Customer
 import com.bingwascore.app.data.local.DbNameHolder
 import com.bingwascore.app.data.local.Transaction
 import com.bingwascore.app.data.showcase.DemoCatalog
@@ -15,6 +16,7 @@ import com.bingwascore.app.data.repository.CustomerRepository
 import com.bingwascore.app.data.repository.OfferRepository
 import com.bingwascore.app.data.repository.TransactionRepository
 import com.bingwascore.app.domain.AppProcessingMode
+import com.bingwascore.app.domain.CustomerBook
 import com.bingwascore.app.domain.EngineState
 import com.bingwascore.app.domain.PlanState
 import com.bingwascore.app.domain.TransactionStatus
@@ -739,5 +741,90 @@ class HomeViewModel @Inject constructor(
     /** S68 — add an offer from the Home Offers tab. */
     fun addOffer(offer: Offer) {
         viewModelScope.launch { offerRepository.insert(offer) }
+    }
+
+    // ── FINAL-A A6 — focus-sheet actions on the Home recent rows ────────────
+
+    /** Re-queue the transaction: back to PENDING with a bumped retry count. */
+    fun retryTransaction(transaction: Transaction) {
+        viewModelScope.launch {
+            transactionRepository.update(
+                transaction.copy(
+                    status = TransactionStatus.PENDING.value,
+                    retryCount = transaction.retryCount + 1,
+                    errorMessage = null,
+                    scheduledAt = null
+                )
+            )
+        }
+    }
+
+    /** Manually mark the transaction as completed. */
+    fun completeTransaction(transaction: Transaction) {
+        viewModelScope.launch {
+            transactionRepository.update(
+                transaction.copy(
+                    status = TransactionStatus.SUCCESSFUL.value,
+                    errorMessage = null,
+                    scheduledAt = null
+                )
+            )
+        }
+    }
+
+    /** Push the transaction to tomorrow at 01:00. */
+    fun scheduleTransaction(transaction: Transaction) {
+        viewModelScope.launch {
+            val cal = Calendar.getInstance().apply {
+                add(Calendar.DAY_OF_YEAR, 1)
+                set(Calendar.HOUR_OF_DAY, 1)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            transactionRepository.update(
+                transaction.copy(
+                    status = TransactionStatus.SCHEDULED.value,
+                    scheduledAt = cal.timeInMillis,
+                    errorMessage = null
+                )
+            )
+        }
+    }
+
+    fun deleteTransaction(transaction: Transaction) {
+        viewModelScope.launch { transactionRepository.deleteById(transaction.id) }
+    }
+
+    /** Corrects a mistyped USSD code from the focus sheet. */
+    fun updateTransactionUssd(transaction: Transaction, code: String) {
+        val clean = code.trim()
+        if (clean.isEmpty() || clean == transaction.ussdCode) return
+        viewModelScope.launch { transactionRepository.update(transaction.copy(ussdCode = clean)) }
+    }
+
+    /** Detail-sheet roll-up for one repeat buyer, from their SUCCESSFUL rows. */
+    fun customerStats(phone: String): StateFlow<CustomerBook.Stats?> =
+        transactionRepository.successfulByPhone(phone)
+            .map { rows ->
+                CustomerBook.stats(
+                    rows.map {
+                        CustomerBook.Sale(
+                            phone = it.phoneNumber,
+                            name = it.customerName,
+                            offerName = it.offerName,
+                            amount = it.amount,
+                            at = it.createdAt
+                        )
+                    }
+                )
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Flips the customer's blacklist flag in Room. */
+    fun toggleCustomerBlacklist(customer: Customer) {
+        viewModelScope.launch {
+            customerRepository.update(customer.copy(isBlacklisted = !customer.isBlacklisted))
+        }
     }
 }
