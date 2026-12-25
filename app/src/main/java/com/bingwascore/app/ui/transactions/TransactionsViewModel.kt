@@ -69,7 +69,7 @@ enum class TransactionFilter(val label: String) {
          * R2 — Home counters drill straight into a filtered list, so a raw Room
          * status has to resolve to a chip. Anything unknown falls back to ALL.
          */
-        fun fromStatus(status: String?): TransactionFilter = when (status) {
+        fun fromStatus(status: String?): TransactionFilter = when (status?.uppercase(Locale.ROOT)) {
             TransactionStatus.SUCCESSFUL.value -> COMPLETED
             TransactionStatus.FAILED.value,
             TransactionStatus.FAILED_ALREADY_RECOMMENDED.value -> FAILED

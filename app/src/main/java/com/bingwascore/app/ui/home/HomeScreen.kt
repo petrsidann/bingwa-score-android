@@ -5,8 +5,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -23,6 +21,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -50,7 +50,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Refresh
@@ -74,6 +73,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -101,6 +101,7 @@ import com.bingwascore.app.data.local.Transaction
 import com.bingwascore.app.domain.EngineState
 import com.bingwascore.app.domain.ThemeMode
 import com.bingwascore.app.domain.TransactionStatus
+import com.bingwascore.app.ui.components.GlassBottomSheet
 import com.bingwascore.app.ui.components.GlassCard
 import com.bingwascore.app.ui.components.GlassDialog
 import com.bingwascore.app.ui.components.GlassPill
@@ -110,13 +111,16 @@ import com.bingwascore.app.ui.components.forStatus
 import com.bingwascore.app.ui.components.ToastType
 import com.bingwascore.app.ui.theme.DesignTokens
 import com.bingwascore.app.ui.theme.SemanticBlue
+import com.bingwascore.app.ui.customers.CustomerDetailSheet
 import com.bingwascore.app.ui.transactions.TransactionFilter
 import com.bingwascore.app.ui.transactions.TransactionRange
 import com.bingwascore.app.ui.transactions.TransactionFocusSheet
+import com.bingwascore.app.ui.transactions.clientStatsFor
 import com.bingwascore.app.util.CrashHandler
 import com.bingwascore.app.util.Haptics
 import com.bingwascore.app.util.formatCustomerName
 import com.bingwascore.app.util.rememberHaptics
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -149,6 +153,10 @@ data class HomeScreenState(
     val scheduled: Int = 0,
     val paused: Int = 0,
     val commission: List<Double> = List(7) { 0.0 },
+    val commissionPrevious: List<Double> = emptyList(),
+    val commissionLabels: List<String> = listOf("M", "T", "W", "T", "F", "S", "S"),
+    val commissionTodayIndex: Int = 6,
+    val chartRange: HomeViewModel.ChartRange = HomeViewModel.ChartRange.D7,
     val airtimeToday: Double = 0.0,
     val balance: Double? = null,
     val balanceLoading: Boolean = false,
@@ -175,6 +183,9 @@ data class HomeScreenState(
 
 data class HomeScreenCallbacks(
     val onOpenTransactions: (String?) -> Unit = {},
+    val onChartRangeChange: (HomeViewModel.ChartRange) -> Unit = {},
+    val onOpenCustomerDetail: (Customer) -> Unit = {},
+    val onOpenTransactionFocus: (Transaction) -> Unit = {},
     val onOpenMyPlan: () -> Unit = {},
     val onOpenDiplomatics: () -> Unit = {},
     val onOpenDial: () -> Unit = {},
@@ -216,7 +227,11 @@ fun HomeScreen(
     val unmatched by viewModel.unmatchedCount.collectAsStateWithLifecycle()
     val scheduled by viewModel.scheduledCount.collectAsStateWithLifecycle()
     val paused by viewModel.pausedCount.collectAsStateWithLifecycle()
-    val commission by viewModel.weeklyCommissionByDay.collectAsStateWithLifecycle()
+    val commission by viewModel.commissionSeries.collectAsStateWithLifecycle()
+    val commissionPrevious by viewModel.previousCommissionSeries.collectAsStateWithLifecycle()
+    val commissionLabels by viewModel.commissionLabels.collectAsStateWithLifecycle()
+    val commissionTodayIndex by viewModel.commissionTodayIndex.collectAsStateWithLifecycle()
+    val chartRange by viewModel.chartRange.collectAsStateWithLifecycle()
     val airtimeToday by viewModel.airtimeUsedToday.collectAsStateWithLifecycle()
     val balance by viewModel.balance.collectAsStateWithLifecycle()
     val balanceLoading by viewModel.balanceLoading.collectAsStateWithLifecycle()
@@ -237,13 +252,16 @@ fun HomeScreen(
     val planState by viewModel.planState.collectAsStateWithLifecycle()
     val themeMode by viewModel.userPreferences.themeMode.collectAsStateWithLifecycle(ThemeMode.PORCELAIN_DIM)
     val meshConnected by viewModel.userPreferences.meshConnected.collectAsStateWithLifecycle(false)
-    var valuesVisible by remember { mutableStateOf(false) }
+    val balanceMasked by viewModel.balanceMasked.collectAsStateWithLifecycle()
+    var refreshSpinning by remember { mutableStateOf(false) }
+    var pendingRefreshOutcome by remember { mutableStateOf<Boolean?>(null) }
     var permissionsMissing by remember { mutableStateOf(missingPermissions(context)) }
     var showAddOfferSheet by remember { mutableStateOf(false) }
     var showCustomerDetailSheet by remember { mutableStateOf(false) }
     var selectedCustomerForDetail by remember { mutableStateOf<com.bingwascore.app.data.local.Customer?>(null) }
     var showTransactionFocusSheet by remember { mutableStateOf(false) }
     var selectedTransactionForFocus by remember { mutableStateOf<Transaction?>(null) }
+    var showDiagnosticsDialog by remember { mutableStateOf(false) }
 
     val ladderEngineArmed by viewModel.ladderEngineArmed.collectAsStateWithLifecycle()
     val ladderTestDriveDone by viewModel.ladderTestDriveDone.collectAsStateWithLifecycle()
@@ -261,9 +279,32 @@ fun HomeScreen(
     }
 
     val toastManager = LocalPremiumToastManager.current
+    // FINAL-A A4 — a manual refresh owns its outcome: the spin runs at least
+    // 600ms, then exactly one toast reports success or the diagnostics escape.
+    LaunchedEffect(refreshSpinning) {
+        if (!refreshSpinning) return@LaunchedEffect
+        pendingRefreshOutcome = null
+        val minSpin = launch { delay(DesignTokens.HomeTokens.BalanceRefreshMinSpinMillis) }
+        snapshotFlow { balanceLoading }.first { it }
+        snapshotFlow { balanceLoading }.first { !it }
+        minSpin.join()
+        pendingRefreshOutcome = balance != null
+        refreshSpinning = false
+    }
+    LaunchedEffect(pendingRefreshOutcome) {
+        val ok = pendingRefreshOutcome ?: return@LaunchedEffect
+        if (ok) {
+            toastManager.show(ToastType.Success, "Balance updated")
+        } else {
+            toastManager.show(ToastType.Error, HomeViewModel.BALANCE_UNAVAILABLE)
+        }
+        pendingRefreshOutcome = null
+    }
     LaunchedEffect(balanceError) {
         val message = balanceError ?: return@LaunchedEffect
-        toastManager.show(ToastType.Error, message)
+        if (!refreshSpinning && pendingRefreshOutcome == null) {
+            toastManager.show(ToastType.Error, message)
+        }
         viewModel.consumeBalanceError()
     }
 
@@ -307,6 +348,10 @@ fun HomeScreen(
         scheduled = scheduled,
         paused = paused,
         commission = commission,
+        commissionPrevious = commissionPrevious,
+        commissionLabels = commissionLabels,
+        commissionTodayIndex = commissionTodayIndex,
+        chartRange = chartRange,
         airtimeToday = airtimeToday,
         balance = balance,
         balanceLoading = balanceLoading,
@@ -317,7 +362,7 @@ fun HomeScreen(
         offers = offers,
         customers = customers,
         permissionsMissing = permissionsMissing,
-        valuesVisible = valuesVisible,
+        valuesVisible = !balanceMasked,
         themeMode = themeMode,
         isMeshConnected = meshConnected,
         isOffline = !meshConnected,
@@ -333,6 +378,15 @@ fun HomeScreen(
 
     val callbacks = HomeScreenCallbacks(
         onOpenTransactions = onOpenTransactions,
+        onChartRangeChange = { viewModel.setChartRange(it) },
+        onOpenCustomerDetail = { customer ->
+            selectedCustomerForDetail = customer
+            showCustomerDetailSheet = true
+        },
+        onOpenTransactionFocus = { tx ->
+            selectedTransactionForFocus = tx
+            showTransactionFocusSheet = true
+        },
         onOpenMyPlan = onOpenMyPlan,
         onOpenDiplomatics = onOpenDiplomatics,
         onOpenDial = onOpenDial,
@@ -342,10 +396,11 @@ fun HomeScreen(
         onPermissionNotNow = { permissionsMissing = false },
         onRefreshBalance = {
             permissionsMissing = missingPermissions(context)
+            refreshSpinning = true
             viewModel.refreshBalance()
         },
-        onToggleValues = { valuesVisible = !valuesVisible },
-        onOpenDiagnostics = { },
+        onToggleValues = { viewModel.toggleBalanceMasked() },
+        onOpenDiagnostics = { showDiagnosticsDialog = true },
         onThemeToggle = {
             val next = if (themeMode == ThemeMode.DARK) ThemeMode.PORCELAIN_DIM else ThemeMode.DARK
             scope.launch { viewModel.userPreferences.setThemeMode(next) }
@@ -360,6 +415,73 @@ fun HomeScreen(
     )
 
     HomeScreenContent(state = state, callbacks = callbacks, snackbarHostState = snackbarHostState)
+
+    if (showDiagnosticsDialog) {
+        EngineDiagnosticsDialog(onDismiss = { showDiagnosticsDialog = false })
+    }
+
+    // FINAL-A A6 — repeat-buyer row -> the same customer detail sheet as Customers.
+    val detailCustomer = selectedCustomerForDetail
+    GlassBottomSheet(
+        visible = showCustomerDetailSheet && detailCustomer != null,
+        onDismiss = {
+            showCustomerDetailSheet = false
+            selectedCustomerForDetail = null
+        }
+    ) {
+        if (detailCustomer != null) {
+            val stats by viewModel.customerStats(detailCustomer.phoneNumber)
+                .collectAsStateWithLifecycle()
+            CustomerDetailSheet(
+                customer = detailCustomer,
+                stats = stats,
+                onClose = {
+                    showCustomerDetailSheet = false
+                    selectedCustomerForDetail = null
+                },
+                onToggleBlacklist = { viewModel.toggleCustomerBlacklist(detailCustomer) }
+            )
+        }
+    }
+
+    // FINAL-A A6 — recent tx row -> the full focus sheet with live actions.
+    val focusTx = selectedTransactionForFocus
+    GlassBottomSheet(
+        visible = showTransactionFocusSheet && focusTx != null,
+        onDismiss = {
+            showTransactionFocusSheet = false
+            selectedTransactionForFocus = null
+        }
+    ) {
+        if (focusTx != null) {
+            val allRows by viewModel.allTransactions.collectAsStateWithLifecycle()
+            TransactionFocusSheet(
+                transaction = focusTx,
+                stats = remember(focusTx.id, allRows.size) { clientStatsFor(allRows, focusTx.phoneNumber) },
+                onRetry = {
+                    viewModel.retryTransaction(focusTx)
+                    showTransactionFocusSheet = false
+                },
+                onComplete = {
+                    viewModel.completeTransaction(focusTx)
+                    showTransactionFocusSheet = false
+                },
+                onSchedule = {
+                    viewModel.scheduleTransaction(focusTx)
+                    showTransactionFocusSheet = false
+                },
+                onDelete = {
+                    viewModel.deleteTransaction(focusTx)
+                    showTransactionFocusSheet = false
+                },
+                onEditUssd = { code -> viewModel.updateTransactionUssd(focusTx, code) },
+                onViewAllFromNumber = {
+                    showTransactionFocusSheet = false
+                    onOpenTransactions(null)
+                }
+            )
+        }
+    }
 }
 
 // ===== STAGE R4: HOME DASHBOARD COMPOSABLES =====
@@ -397,100 +519,102 @@ private fun StatCard(
     }
 }
 
+/**
+ * FINAL-A A4 — one compact money strip, never taller than 56dp: airtime
+ * balance + this week's commission. The eye masks BOTH values to bullets and
+ * the choice persists (`balance_masked`); refresh spins for at least 600ms and
+ * reports through the toast bus. Labels 12sp secondary, values 14sp mono ink.
+ */
 @Composable
 private fun BalanceCard(
+    balance: Double?,
     commission: Double,
-    creditsLabel: String,
-    valuesVisible: Boolean,
-    onToggleValues: () -> Unit,
+    masked: Boolean,
+    onToggleMask: () -> Unit,
     onRefresh: () -> Unit,
-    balanceLoading: Boolean,
+    spinning: Boolean,
     modifier: Modifier = Modifier
 ) {
-    GlassCard(modifier = modifier, shape = RoundedCornerShape(DesignTokens.Shape.RadiusMd)) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // Commission column
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Commission this week",
-                            color = DesignTokens.LocalBingwaRoles.current.textSecondary,
-                            fontSize = 12.sp
-                        )
-                        Icon(
-                            imageVector = if (valuesVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                            contentDescription = "Toggle visibility",
-                            tint = DesignTokens.LocalBingwaRoles.current.textSecondary,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .clickable(onClick = onToggleValues)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = if (valuesVisible) "Ksh ${money(commission)}" else "••••••",
-                        color = DesignTokens.Launch.lime,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
-
-                // Divider
-                Box(
-                    modifier = Modifier
-                        .width(1.dp)
-                        .fillMaxHeight()
-                        .background(DesignTokens.LocalBingwaRoles.current.border)
+    val roles = DesignTokens.LocalBingwaRoles.current
+    val spinAngle by rememberInfiniteTransition(label = "balanceSpin").animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(DesignTokens.HomeTokens.BalanceSpinDuration, easing = LinearEasing)
+        ),
+        label = "balanceSpinAngle"
+    )
+    GlassCard(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(DesignTokens.Shape.RadiusMd)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(DesignTokens.HomeTokens.BalanceCardHeight)
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Airtime balance",
+                    color = roles.textSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1
                 )
-
-                // Credits column
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Credits",
-                            color = DesignTokens.LocalBingwaRoles.current.textSecondary,
-                            fontSize = 12.sp
-                        )
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Refresh balance",
-                            tint = DesignTokens.LocalBingwaRoles.current.textSecondary,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .clickable(onClick = onRefresh)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    if (balanceLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = DesignTokens.LocalBingwaRoles.current.textPrimary
-                        )
-                    } else {
-                        Text(
-                            text = if (valuesVisible) creditsLabel else "••••••",
-                            color = DesignTokens.LocalBingwaRoles.current.textPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
-                }
+                Text(
+                    text = when {
+                        masked -> MASK
+                        balance != null -> "Ksh ${money(balance)}"
+                        else -> "Unavailable"
+                    },
+                    color = roles.textPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1
+                )
             }
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(28.dp)
+                    .background(roles.border)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Commission wk",
+                    color = roles.textSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1
+                )
+                Text(
+                    text = if (masked) MASK else "Ksh ${money(commission)}",
+                    color = roles.textPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1
+                )
+            }
+            Icon(
+                imageVector = if (masked) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                contentDescription = "Toggle balance visibility",
+                tint = roles.textSecondary,
+                modifier = Modifier
+                    .size(18.dp)
+                    .clickable(onClick = onToggleMask)
+            )
+            Icon(
+                imageVector = Icons.Rounded.Refresh,
+                contentDescription = "Refresh balance",
+                tint = roles.textSecondary,
+                modifier = Modifier
+                    .size(18.dp)
+                    .graphicsLayer { rotationZ = if (spinning) spinAngle else 0f }
+                    .clickable(enabled = !spinning, onClick = onRefresh)
+            )
         }
     }
 }
@@ -500,6 +624,7 @@ private fun RecentTransactionsPreview(
     transactions: List<Transaction>,
     totalCount: Int,
     onSeeAll: () -> Unit,
+    onOpenTransaction: (Transaction) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier) {
@@ -539,17 +664,31 @@ private fun RecentTransactionsPreview(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Transaction rows (max 4)
+        // Transaction rows (max 4). FINAL-A A7 — real empty copy, never a placeholder.
         if (transactions.isEmpty()) {
-            Text(
-                text = "No transactions yet - your first dial lands here",
-                color = DesignTokens.LocalBingwaRoles.current.textSecondary,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(vertical = 16.dp)
-            )
+            Column(modifier = Modifier.padding(vertical = 16.dp)) {
+                Text(
+                    text = "Nothing yet — every bundle you dial lands here.",
+                    color = DesignTokens.LocalBingwaRoles.current.textPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Dial your first bundle and this list starts keeping score.",
+                    color = DesignTokens.LocalBingwaRoles.current.textSecondary,
+                    fontSize = 12.sp
+                )
+            }
         } else {
+            val now = System.currentTimeMillis() / CLOCK_BUCKET_MILLIS * CLOCK_BUCKET_MILLIS
             transactions.take(4).forEachIndexed { index, tx ->
-                HomeTransactionRow(tx = tx, showDivider = index < 3)
+                HomeTransactionRow(
+                    tx = tx,
+                    now = now,
+                    showDivider = index < 3,
+                    onClick = { onOpenTransaction(tx) }
+                )
             }
         }
     }
@@ -593,51 +732,76 @@ fun HomeScreenContent(
                 label = "Successful",
                 count = state.successful,
                 status = TransactionStatus.SUCCESSFUL,
-                onClick = { callbacks.onOpenTransactions("SUCCESSFUL") },
+                onClick = { callbacks.onOpenTransactions(TransactionStatus.SUCCESSFUL.value) },
                 modifier = Modifier.weight(1f)
             )
             StatCard(
                 label = "Failed",
                 count = state.failed,
                 status = TransactionStatus.FAILED,
-                onClick = { callbacks.onOpenTransactions("FAILED") },
+                onClick = { callbacks.onOpenTransactions(TransactionStatus.FAILED.value) },
                 modifier = Modifier.weight(1f)
             )
             StatCard(
                 label = "Unmatched",
                 count = state.unmatched,
                 status = TransactionStatus.UNMATCHED,
-                onClick = { callbacks.onOpenTransactions("UNMATCHED") },
+                onClick = { callbacks.onOpenTransactions(TransactionStatus.UNMATCHED.value) },
                 modifier = Modifier.weight(1f)
             )
         }
         
         Spacer(modifier = Modifier.height(DesignTokens.Spacing.Md))
         
-        // 3. Balance card
+        // 3. Balance card — compact money strip (FINAL-A A4)
         BalanceCard(
+            balance = state.balance,
             commission = state.payoutCommission,
-            creditsLabel = state.creditsLabel,
-            valuesVisible = state.valuesVisible,
-            onToggleValues = callbacks.onToggleValues,
+            masked = !state.valuesVisible,
+            onToggleMask = callbacks.onToggleValues,
             onRefresh = callbacks.onRefreshBalance,
-            balanceLoading = state.balanceLoading
+            spinning = state.balanceLoading
         )
         
         Spacer(modifier = Modifier.height(DesignTokens.Spacing.Md))
         
-        // 4. Commission chart
-        CommissionChartCard(series = state.commission)
-        
+        // 4. Commission chart (FINAL-A A5)
+        CommissionChartCard(
+            series = state.commission,
+            previousSeries = state.commissionPrevious,
+            labels = state.commissionLabels,
+            todayIndex = state.commissionTodayIndex,
+            range = state.chartRange,
+            onRangeChange = callbacks.onChartRangeChange
+        )
+
         Spacer(modifier = Modifier.height(DesignTokens.Spacing.Md))
-        
-        // 5. Recent transactions preview
+
+        // 5. Payout card — taps drill into the successful ledger (FINAL-A A6)
+        PayoutCard(
+            commission = state.payoutCommission,
+            onClick = { callbacks.onOpenTransactions(TransactionStatus.SUCCESSFUL.value) }
+        )
+
+        Spacer(modifier = Modifier.height(DesignTokens.Spacing.Md))
+
+        // 6. Repeat buyers — a row opens the customer detail sheet (FINAL-A A6)
+        RepeatBuyersCard(
+            customers = state.customers,
+            onFollowUp = callbacks.onOpenCustomerDetail,
+            onOpenDetail = callbacks.onOpenCustomerDetail
+        )
+
+        Spacer(modifier = Modifier.height(DesignTokens.Spacing.Md))
+
+        // 7. Recent transactions preview
         RecentTransactionsPreview(
             transactions = state.transactions,
             totalCount = state.successful + state.failed + state.pending + state.unmatched,
-            onSeeAll = { callbacks.onOpenTransactions(null) }
+            onSeeAll = { callbacks.onOpenTransactions(null) },
+            onOpenTransaction = callbacks.onOpenTransactionFocus
         )
-        
+
         Spacer(modifier = Modifier.height(DesignTokens.Spacing.Lg))
     }
 }
@@ -802,13 +966,13 @@ private fun StatusChip(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = "$count",
-                color = if (selected) Color.White else style.chipColor,
+                color = if (selected) DesignTokens.Role.Obsidian.textPrimary else style.chipColor,
                 fontSize = DesignTokens.Typography.Headline.fontSize,
                 fontWeight = FontWeight.Bold
             )
             Text(
                 text = label,
-                color = if (selected) Color.White.copy(alpha = 0.8f) else DesignTokens.LocalBingwaRoles.current.textSecondary,
+                color = if (selected) DesignTokens.Role.Obsidian.textPrimary.copy(alpha = 0.8f) else DesignTokens.LocalBingwaRoles.current.textSecondary,
                 fontSize = 9.sp,
                 maxLines = 1
             )
@@ -1050,12 +1214,12 @@ private fun HeroSection(state: HomeScreenState, callbacks: HomeScreenCallbacks) 
             .background(DesignTokens.HomeTokens.HeroBackground)
             .drawBehind {
                 drawCircle(
-                    color = Color(0xFF7C3AED).copy(alpha = 0.38f),
+                    color = DesignTokens.HomeTokens.HeroOrbViolet.copy(alpha = 0.38f),
                     radius = size.width * 0.45f,
                     center = Offset(size.width * 0.9f, size.height * 0.02f)
                 )
                 drawCircle(
-                    color = Color(0xFFA4F510).copy(alpha = 0.16f),
+                    color = DesignTokens.HomeTokens.HeroOrbLime.copy(alpha = 0.16f),
                     radius = size.width * 0.38f,
                     center = Offset(size.width * 0.02f, size.height * 0.98f)
                 )
@@ -1067,7 +1231,7 @@ private fun HeroSection(state: HomeScreenState, callbacks: HomeScreenCallbacks) 
                 horizontalArrangement = Arrangement.spacedBy(DesignTokens.HomeTokens.HRowGap),
                 verticalAlignment = Alignment.Top
             ) {
-                AutopilotEye(engineState = state.engineState)
+                AutopilotEye(engineState = state.engineState, onClick = callbacks.onOpenDiagnostics)
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = greetingText(state.greetingBucket),
@@ -1086,6 +1250,7 @@ private fun HeroSection(state: HomeScreenState, callbacks: HomeScreenCallbacks) 
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                // onCreditsClick = onOpenMyPlan — the inset always opens My Plan.
                 CreditsBox(expiry = state.creditsExpiry, planName = state.creditsPlanName, onClick = callbacks.onOpenMyPlan)
             }
 
@@ -1106,7 +1271,7 @@ private fun HeroSection(state: HomeScreenState, callbacks: HomeScreenCallbacks) 
                 )
                 FailedBulb(count = state.unseenFailed, onClick = {
                     callbacks.onClearUnseenFailures()
-                    callbacks.onOpenTransactions("FAILED")
+                    callbacks.onOpenTransactions(TransactionStatus.FAILED.value)
                 })
             }
 
@@ -1121,16 +1286,15 @@ private fun HeroSection(state: HomeScreenState, callbacks: HomeScreenCallbacks) 
                 horizontalArrangement = Arrangement.spacedBy(DesignTokens.HomeTokens.TilesGap),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                QuickActionTile(icon = Icons.Rounded.Phone, label = "Dial", onClick = callbacks.onOpenDial, modifier = Modifier.weight(1f))
-                QuickActionTile(icon = Icons.Rounded.BarChart, label = "Stats", onClick = callbacks.onOpenStats, modifier = Modifier.weight(1f))
-                QuickActionTile(icon = Icons.Rounded.GridView, label = "Manage", onClick = callbacks.onOpenManage, modifier = Modifier.weight(1f))
+                QuickActionTile(icon = Icons.Rounded.Phone, label = "Dialer", onClick = callbacks.onOpenDial, modifier = Modifier.weight(1f))
+                QuickActionTile(icon = Icons.Rounded.BarChart, label = "Stats", onClick = { callbacks.onOpenTransactions(null) }, modifier = Modifier.weight(1f))
             }
         }
     }
 }
 
 @Composable
-private fun AutopilotEye(engineState: EngineState) {
+private fun AutopilotEye(engineState: EngineState, onClick: () -> Unit) {
     val on = engineState == EngineState.RUNNING
     val shape = RoundedCornerShape(DesignTokens.HomeTokens.EyeRadius)
     Box(
@@ -1138,7 +1302,8 @@ private fun AutopilotEye(engineState: EngineState) {
             .size(DesignTokens.HomeTokens.EyeSize)
             .clip(shape)
             .background(if (on) DesignTokens.HomeTokens.EyeOnFill else DesignTokens.HomeTokens.EyeOffFill)
-            .border(1.dp, if (on) DesignTokens.HomeTokens.EyeOnBorder else DesignTokens.HomeTokens.EyeOffBorder, shape),
+            .border(1.dp, if (on) DesignTokens.HomeTokens.EyeOnBorder else DesignTokens.HomeTokens.EyeOffBorder, shape)
+            .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -1204,7 +1369,7 @@ private fun CreditsBox(expiry: Long, planName: String, onClick: () -> Unit) {
         modifier = Modifier
             .width(DesignTokens.HomeTokens.CredboxWidth)
             .clip(shape)
-            .background(Color(0x1AFFFFFF))
+            .background(DesignTokens.HomeTokens.CredboxFill)
             .border(1.dp, DesignTokens.HomeTokens.CredboxBorder, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = DesignTokens.HomeTokens.CredboxPaddingHorizontal, vertical = DesignTokens.HomeTokens.CredboxPaddingVertical)
@@ -1237,36 +1402,39 @@ private fun CreditsBox(expiry: Long, planName: String, onClick: () -> Unit) {
 
 @Composable
 private fun QuickActionTile(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val scope = rememberCoroutineScope()
-    val scale = remember { Animatable(1f) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) DesignTokens.HomeTokens.TilePressScale else 1f,
+        animationSpec = spring(stiffness = DesignTokens.Motion.SpringStiffness, dampingRatio = DesignTokens.Motion.SpringDamping),
+        label = "tilePressScale"
+    )
     val shape = RoundedCornerShape(DesignTokens.HomeTokens.TileRadius)
     Column(
         modifier = modifier
-            .height(48.dp)
+            .height(DesignTokens.HomeTokens.TileHeight)
             .clip(shape)
             .background(DesignTokens.HomeTokens.TileFill)
             .border(1.dp, DesignTokens.HomeTokens.TileBorder, shape)
-            .clickable {
-                scope.launch {
-                    scale.animateTo(DesignTokens.HomeTokens.TilePressScale, tween(DesignTokens.HomeTokens.TilePressDuration, easing = FastOutLinearInEasing))
-                    scale.animateTo(1f, spring(stiffness = 400f, dampingRatio = 0.5f))
-                }
-                onClick()
-            }
-            .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .padding(vertical = DesignTokens.HomeTokens.TilePaddingVertical, horizontal = DesignTokens.HomeTokens.TilePaddingHorizontal),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
+        verticalArrangement = Arrangement.spacedBy(DesignTokens.HomeTokens.TileContentGap, Alignment.CenterVertically)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = DesignTokens.HomeTokens.TileInk,
-            modifier = Modifier.size(DesignTokens.HomeTokens.TileIconSize)
-        )
+        // FINAL-A A1 — the icon owns 55% of the tile's inner box, centred.
+        BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            val iconSize = maxHeight * DesignTokens.HomeTokens.TileIconFraction
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = DesignTokens.HomeTokens.TileInk,
+                modifier = Modifier.size(iconSize)
+            )
+        }
         Text(
             text = label,
-            color = Color(0xFFF8FAFC),
+            color = DesignTokens.HomeTokens.TileInk,
             fontSize = 10.sp,
             fontWeight = FontWeight.SemiBold
         )
@@ -1619,7 +1787,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.offersSection(
 }
 
 @Composable
-private fun PayoutCard(commission: Double) {
+private fun PayoutCard(commission: Double, onClick: () -> Unit = {}) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -1645,7 +1813,7 @@ private fun PayoutCard(commission: Double) {
     val goal = 1000.0
     val progress = (commission / goal).toFloat().coerceIn(0f, 1f)
 
-    GlassCard(modifier = Modifier.fillMaxWidth()) {
+    GlassCard(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(text = "Payout day", color = DesignTokens.LocalBingwaRoles.current.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
@@ -1694,7 +1862,7 @@ private fun PayoutCard(commission: Double) {
                         .align(Alignment.CenterEnd)
                         .width(DesignTokens.HomeTokens.PayoutBarGoalTickWidth)
                         .fillMaxHeight()
-                        .background(Color(0xFF0B0B10).copy(alpha = 0.5f))
+                        .background(DesignTokens.HomeTokens.HeroBackground.copy(alpha = 0.5f))
                 )
             }
         }
@@ -1729,7 +1897,7 @@ private fun OfferRow(offer: Offer, onToggle: (Boolean) -> Unit) {
                     .size(DesignTokens.HomeTokens.TglKnobSize)
                     .offset(x = knobOffset)
                     .clip(CircleShape)
-                    .background(Color(0xFF0B0B10))
+                    .background(DesignTokens.HomeTokens.HeroBackground)
                     .align(Alignment.CenterStart)
             )
         }
@@ -1737,7 +1905,11 @@ private fun OfferRow(offer: Offer, onToggle: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun RepeatBuyersCard(customers: List<Customer>, onFollowUp: (Customer) -> Unit = {}) {
+private fun RepeatBuyersCard(
+    customers: List<Customer>,
+    onFollowUp: (Customer) -> Unit = {},
+    onOpenDetail: (Customer) -> Unit = {}
+) {
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(text = "Repeat buyers", color = DesignTokens.LocalBingwaRoles.current.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -1751,6 +1923,7 @@ private fun RepeatBuyersCard(customers: List<Customer>, onFollowUp: (Customer) -
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clickable { onOpenDetail(customer) }
                             .padding(vertical = 6.dp)
                     ) {
                         Box(
@@ -1923,7 +2096,7 @@ private fun ToggleRow(title: String, caption: String? = null) {
                     .size(DesignTokens.HomeTokens.TglKnobSize)
                     .offset(x = if (on) DesignTokens.HomeTokens.TglWidth - DesignTokens.HomeTokens.TglKnobSize - 3.dp else 3.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF0B0B10))
+                    .background(DesignTokens.HomeTokens.HeroBackground)
                     .align(Alignment.CenterStart)
             )
         }
@@ -1970,14 +2143,19 @@ private fun SectionHeader(title: String, trailing: String) {
 private fun HomeTransactionRow(
     tx: Transaction,
     now: Long = System.currentTimeMillis(),
-    showDivider: Boolean = false
+    showDivider: Boolean = false,
+    onClick: () -> Unit = {}
 ) {
     val status = TransactionStatus.fromValue(tx.status)
     val style = forStatus(status)
     Column {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().height(HOME_ROW_HEIGHT).padding(horizontal = 12.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(HOME_ROW_HEIGHT)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 12.dp)
         ) {
             Box(
                 modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(style.chipColor),

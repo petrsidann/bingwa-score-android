@@ -449,6 +449,8 @@ fun MainScreen(remoteHttpClient: RemoteHttpClient, navController: NavHostControl
                                 "diplomatics" -> DiplomaticsScreen()
                                 "referral" -> ReferralScreen()
                                 "home" -> HomeScreen(
+                                    // FINAL-A A2 — "transactions?status=X": the raw status
+                                    // param rides into the hub and preselects its chip.
                                     onOpenTransactions = { status ->
                                         transactionFilter = TransactionFilter.fromStatus(status)
                                         showTransactions = true
@@ -457,6 +459,7 @@ fun MainScreen(remoteHttpClient: RemoteHttpClient, navController: NavHostControl
                                     },
                                     onOpenMyPlan = { selectedDrawerIndex = MY_PLAN_DRAWER_INDEX },
                                     onOpenDiplomatics = { selectedDrawerIndex = DIPLOMATICS_DRAWER_INDEX },
+                                    onOpenDial = { showDialer = true },
                                     onOpenManage = { showManage = true }
                                 )
                                 "offers" -> OffersScreen()

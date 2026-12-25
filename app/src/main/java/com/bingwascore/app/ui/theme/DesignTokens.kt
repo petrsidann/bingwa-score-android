@@ -290,6 +290,9 @@ object DesignTokens {
 
     object HomeTokens {
         val HeroBackground = ComposeColor(0xFF0B0B10)
+        val HeroOrbViolet = ComposeColor(0xFF7C3AED)
+        val HeroOrbLime = ComposeColor(0xFFA4F510)
+        val CredboxFill = ComposeColor(0x1AFFFFFF)
         val HeroRadius = 26.dp
         val HeroPadding = 16.dp
         val HRowGap = 10.dp
@@ -320,12 +323,20 @@ object DesignTokens {
         val SublblMarginBottom = 14.dp
         val TilesGap = 10.dp
         val TileRadius = 14.dp
-        val TilePaddingVertical = 10.dp
+        val TileHeight = 72.dp
+        val TileContentGap = 4.dp
+        val TilePaddingVertical = 8.dp
         val TilePaddingHorizontal = 6.dp
         val TileFill = ComposeColor(0x12FFFFFF)
         val TileBorder = ComposeColor(0x24FFFFFF)
         val TileInk = ComposeColor(0xFFF8FAFC)
         val TileIconSize = 18.dp
+        /** FINAL-A A1 — icon occupies 55% of the tile inner box. */
+        const val TileIconFraction = 0.55f
+        /** FINAL-A A4 — compact money strip cap and minimum refresh spin. */
+        val BalanceCardHeight = 56.dp
+        const val BalanceSpinDuration = 600
+        const val BalanceRefreshMinSpinMillis = 600L
         val TileLabelSize = 9.5.sp
         val TilePressScale = 0.93f
         val TilePressDuration = 140

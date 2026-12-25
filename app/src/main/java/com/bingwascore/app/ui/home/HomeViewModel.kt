@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.bingwascore.app.data.local.Customer
 import com.bingwascore.app.data.local.DbNameHolder
 import com.bingwascore.app.data.local.Transaction
 import com.bingwascore.app.data.showcase.DemoCatalog
@@ -15,6 +16,7 @@ import com.bingwascore.app.data.repository.CustomerRepository
 import com.bingwascore.app.data.repository.OfferRepository
 import com.bingwascore.app.data.repository.TransactionRepository
 import com.bingwascore.app.domain.AppProcessingMode
+import com.bingwascore.app.domain.CustomerBook
 import com.bingwascore.app.domain.EngineState
 import com.bingwascore.app.domain.PlanState
 import com.bingwascore.app.domain.TransactionStatus
@@ -198,6 +200,116 @@ class HomeViewModel @Inject constructor(
             buckets.toList()
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), List(7) { 0.0 })
+
+    // ── FINAL-A A5 — chart range + comparison series ───────────────────────
+
+    enum class ChartRange(val label: String) { H24("24h"), D7("7d"), D30("30d"), MAX("Max") }
+
+    private val _chartRange = MutableStateFlow(ChartRange.D7)
+    val chartRange: StateFlow<ChartRange> = _chartRange.asStateFlow()
+
+    fun setChartRange(range: ChartRange) {
+        _chartRange.value = range
+    }
+
+    /** Bucket count per range: 24 hourly, 7/30 daily, Max weekly. */
+    private fun bucketCount(range: ChartRange): Int = when (range) {
+        ChartRange.H24 -> 24
+        ChartRange.D7 -> 7
+        ChartRange.D30 -> 30
+        ChartRange.MAX -> 12
+    }
+
+    private fun bucketMillis(range: ChartRange): Long = when (range) {
+        ChartRange.H24 -> 3_600_000L
+        ChartRange.D7, ChartRange.D30 -> 86_400_000L
+        ChartRange.MAX -> 7 * 86_400_000L
+    }
+
+    /** Window start; null for Max (whole ledger). */
+    private fun rangeStart(range: ChartRange, now: Long): Long? = when (range) {
+        ChartRange.H24 -> now - 24 * 3_600_000L
+        ChartRange.D7 -> startOfDayMillis() - 6 * 86_400_000L
+        ChartRange.D30 -> startOfDayMillis() - 29 * 86_400_000L
+        ChartRange.MAX -> null
+    }
+
+    /** Commission buckets for the selected range, oldest first, ending now. */
+    val commissionSeries: StateFlow<List<Double>> = combine(
+        transactionRepository.liveTransactions,
+        _chartRange
+    ) { list, range ->
+        val now = System.currentTimeMillis()
+        val count = bucketCount(range)
+        val width = bucketMillis(range)
+        val end = if (range == ChartRange.H24) now else startOfDayMillis() + 86_400_000L
+        val start = rangeStart(range, now) ?: list.minOfOrNull { it.createdAt }?.let { oldest ->
+            end - (((end - oldest) / width) + 1).coerceAtMost(count.toLong()) * width
+        } ?: (end - count * width)
+        val buckets = DoubleArray(count)
+        list.forEach { tx ->
+            if (tx.status == TransactionStatus.SUCCESSFUL.value && tx.createdAt >= start && tx.createdAt < end) {
+                val index = ((tx.createdAt - start) / width).toInt().coerceIn(0, count - 1)
+                buckets[index] += tx.commission
+            }
+        }
+        buckets.toList()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), List(7) { 0.0 })
+
+    /** The preceding window of equal length — the dotted comparison curve. */
+    val previousCommissionSeries: StateFlow<List<Double>> = combine(
+        transactionRepository.liveTransactions,
+        _chartRange
+    ) { list, range ->
+        val now = System.currentTimeMillis()
+        val count = bucketCount(range)
+        val width = bucketMillis(range)
+        val end = if (range == ChartRange.H24) now else startOfDayMillis() + 86_400_000L
+        val start = rangeStart(range, now) ?: return@combine List(count) { 0.0 }
+        val prevStart = start - count * width
+        val buckets = DoubleArray(count)
+        list.forEach { tx ->
+            if (tx.status == TransactionStatus.SUCCESSFUL.value && tx.createdAt >= prevStart && tx.createdAt < start) {
+                val index = ((tx.createdAt - prevStart) / width).toInt().coerceIn(0, count - 1)
+                buckets[index] += tx.commission
+            }
+        }
+        buckets.toList()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), List(7) { 0.0 })
+
+    /** X-axis labels aligned with [commissionSeries] buckets. */
+    val commissionLabels: StateFlow<List<String>> = combine(
+        transactionRepository.liveTransactions,
+        _chartRange
+    ) { list, range ->
+        val now = System.currentTimeMillis()
+        val count = bucketCount(range)
+        val width = bucketMillis(range)
+        val end = if (range == ChartRange.H24) now else startOfDayMillis() + 86_400_000L
+        val start = rangeStart(range, now) ?: list.minOfOrNull { it.createdAt }?.let { oldest ->
+            end - (((end - oldest) / width) + 1).coerceAtMost(count.toLong()) * width
+        } ?: (end - count * width)
+        val cal = Calendar.getInstance()
+        val dayLetters = listOf("M", "T", "W", "T", "F", "S", "S")
+        List(count) { i ->
+            cal.timeInMillis = start + i * width
+            when (range) {
+                ChartRange.H24 -> String.format(java.util.Locale.US, "%02d", cal.get(Calendar.HOUR_OF_DAY))
+                ChartRange.D7 -> dayLetters[(cal.get(Calendar.DAY_OF_WEEK) + 5) % 7]
+                ChartRange.D30, ChartRange.MAX -> cal.get(Calendar.DAY_OF_MONTH).toString()
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), listOf("M", "T", "W", "T", "F", "S", "S"))
+
+    /** Index of the bucket containing now — the lime pill. */
+    val commissionTodayIndex: StateFlow<Int> = _chartRange.map { range ->
+        when (range) {
+            ChartRange.H24 -> 23
+            ChartRange.D7 -> weekdayIndexMonFirst(Calendar.getInstance().get(Calendar.DAY_OF_WEEK))
+            ChartRange.D30 -> 29
+            ChartRange.MAX -> bucketCount(range) - 1
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 6)
 
     /** S68 — transactions completed today (hero big number). */
     val completedToday: StateFlow<Int> = transactionRepository.liveTransactions
@@ -424,6 +536,16 @@ class HomeViewModel @Inject constructor(
         _balanceError.value = null
     }
 
+    /** FINAL-A A4 — persisted privacy mask for BOTH balance-card values. */
+    val balanceMasked: StateFlow<Boolean> = userPreferences.balanceMasked
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    fun toggleBalanceMasked() {
+        viewModelScope.launch {
+            userPreferences.setBalanceMasked(!balanceMasked.value)
+        }
+    }
+
     val recentTransactions: StateFlow<List<Transaction>> = transactionRepository.liveTransactions
         .map { it.take(5) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -619,5 +741,90 @@ class HomeViewModel @Inject constructor(
     /** S68 — add an offer from the Home Offers tab. */
     fun addOffer(offer: Offer) {
         viewModelScope.launch { offerRepository.insert(offer) }
+    }
+
+    // ── FINAL-A A6 — focus-sheet actions on the Home recent rows ────────────
+
+    /** Re-queue the transaction: back to PENDING with a bumped retry count. */
+    fun retryTransaction(transaction: Transaction) {
+        viewModelScope.launch {
+            transactionRepository.update(
+                transaction.copy(
+                    status = TransactionStatus.PENDING.value,
+                    retryCount = transaction.retryCount + 1,
+                    errorMessage = null,
+                    scheduledAt = null
+                )
+            )
+        }
+    }
+
+    /** Manually mark the transaction as completed. */
+    fun completeTransaction(transaction: Transaction) {
+        viewModelScope.launch {
+            transactionRepository.update(
+                transaction.copy(
+                    status = TransactionStatus.SUCCESSFUL.value,
+                    errorMessage = null,
+                    scheduledAt = null
+                )
+            )
+        }
+    }
+
+    /** Push the transaction to tomorrow at 01:00. */
+    fun scheduleTransaction(transaction: Transaction) {
+        viewModelScope.launch {
+            val cal = Calendar.getInstance().apply {
+                add(Calendar.DAY_OF_YEAR, 1)
+                set(Calendar.HOUR_OF_DAY, 1)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            transactionRepository.update(
+                transaction.copy(
+                    status = TransactionStatus.SCHEDULED.value,
+                    scheduledAt = cal.timeInMillis,
+                    errorMessage = null
+                )
+            )
+        }
+    }
+
+    fun deleteTransaction(transaction: Transaction) {
+        viewModelScope.launch { transactionRepository.deleteById(transaction.id) }
+    }
+
+    /** Corrects a mistyped USSD code from the focus sheet. */
+    fun updateTransactionUssd(transaction: Transaction, code: String) {
+        val clean = code.trim()
+        if (clean.isEmpty() || clean == transaction.ussdCode) return
+        viewModelScope.launch { transactionRepository.update(transaction.copy(ussdCode = clean)) }
+    }
+
+    /** Detail-sheet roll-up for one repeat buyer, from their SUCCESSFUL rows. */
+    fun customerStats(phone: String): StateFlow<CustomerBook.Stats?> =
+        transactionRepository.successfulByPhone(phone)
+            .map { rows ->
+                CustomerBook.stats(
+                    rows.map {
+                        CustomerBook.Sale(
+                            phone = it.phoneNumber,
+                            name = it.customerName,
+                            offerName = it.offerName,
+                            amount = it.amount,
+                            at = it.createdAt
+                        )
+                    }
+                )
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Flips the customer's blacklist flag in Room. */
+    fun toggleCustomerBlacklist(customer: Customer) {
+        viewModelScope.launch {
+            customerRepository.update(customer.copy(isBlacklisted = !customer.isBlacklisted))
+        }
     }
 }

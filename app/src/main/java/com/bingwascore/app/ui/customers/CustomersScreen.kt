@@ -340,7 +340,7 @@ private fun initialsOf(name: String): String {
 }
 
 @Composable
-private fun CustomerDetailSheet(
+internal fun CustomerDetailSheet(
     customer: Customer,
     stats: CustomerBook.Stats?,
     onClose: () -> Unit,
