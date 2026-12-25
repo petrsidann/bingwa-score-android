@@ -449,6 +449,8 @@ fun MainScreen(remoteHttpClient: RemoteHttpClient, navController: NavHostControl
                                 "diplomatics" -> DiplomaticsScreen()
                                 "referral" -> ReferralScreen()
                                 "home" -> HomeScreen(
+                                    // FINAL-A A2 — "transactions?status=X": the raw status
+                                    // param rides into the hub and preselects its chip.
                                     onOpenTransactions = { status ->
                                         transactionFilter = TransactionFilter.fromStatus(status)
                                         showTransactions = true

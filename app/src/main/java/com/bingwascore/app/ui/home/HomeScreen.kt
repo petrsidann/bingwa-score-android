@@ -592,21 +592,21 @@ fun HomeScreenContent(
                 label = "Successful",
                 count = state.successful,
                 status = TransactionStatus.SUCCESSFUL,
-                onClick = { callbacks.onOpenTransactions("SUCCESSFUL") },
+                onClick = { callbacks.onOpenTransactions(TransactionStatus.SUCCESSFUL.value) },
                 modifier = Modifier.weight(1f)
             )
             StatCard(
                 label = "Failed",
                 count = state.failed,
                 status = TransactionStatus.FAILED,
-                onClick = { callbacks.onOpenTransactions("FAILED") },
+                onClick = { callbacks.onOpenTransactions(TransactionStatus.FAILED.value) },
                 modifier = Modifier.weight(1f)
             )
             StatCard(
                 label = "Unmatched",
                 count = state.unmatched,
                 status = TransactionStatus.UNMATCHED,
-                onClick = { callbacks.onOpenTransactions("UNMATCHED") },
+                onClick = { callbacks.onOpenTransactions(TransactionStatus.UNMATCHED.value) },
                 modifier = Modifier.weight(1f)
             )
         }
