@@ -5,8 +5,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -23,6 +21,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -50,7 +50,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Refresh
@@ -1121,9 +1120,8 @@ private fun HeroSection(state: HomeScreenState, callbacks: HomeScreenCallbacks) 
                 horizontalArrangement = Arrangement.spacedBy(DesignTokens.HomeTokens.TilesGap),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                QuickActionTile(icon = Icons.Rounded.Phone, label = "Dial", onClick = callbacks.onOpenDial, modifier = Modifier.weight(1f))
-                QuickActionTile(icon = Icons.Rounded.BarChart, label = "Stats", onClick = callbacks.onOpenStats, modifier = Modifier.weight(1f))
-                QuickActionTile(icon = Icons.Rounded.GridView, label = "Manage", onClick = callbacks.onOpenManage, modifier = Modifier.weight(1f))
+                QuickActionTile(icon = Icons.Rounded.Phone, label = "Dialer", onClick = callbacks.onOpenDial, modifier = Modifier.weight(1f))
+                QuickActionTile(icon = Icons.Rounded.BarChart, label = "Stats", onClick = { callbacks.onOpenTransactions(null) }, modifier = Modifier.weight(1f))
             }
         }
     }
@@ -1237,36 +1235,39 @@ private fun CreditsBox(expiry: Long, planName: String, onClick: () -> Unit) {
 
 @Composable
 private fun QuickActionTile(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val scope = rememberCoroutineScope()
-    val scale = remember { Animatable(1f) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) DesignTokens.HomeTokens.TilePressScale else 1f,
+        animationSpec = spring(stiffness = DesignTokens.Motion.SpringStiffness, dampingRatio = DesignTokens.Motion.SpringDamping),
+        label = "tilePressScale"
+    )
     val shape = RoundedCornerShape(DesignTokens.HomeTokens.TileRadius)
     Column(
         modifier = modifier
-            .height(48.dp)
+            .height(DesignTokens.HomeTokens.TileHeight)
             .clip(shape)
             .background(DesignTokens.HomeTokens.TileFill)
             .border(1.dp, DesignTokens.HomeTokens.TileBorder, shape)
-            .clickable {
-                scope.launch {
-                    scale.animateTo(DesignTokens.HomeTokens.TilePressScale, tween(DesignTokens.HomeTokens.TilePressDuration, easing = FastOutLinearInEasing))
-                    scale.animateTo(1f, spring(stiffness = 400f, dampingRatio = 0.5f))
-                }
-                onClick()
-            }
-            .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .padding(vertical = DesignTokens.HomeTokens.TilePaddingVertical, horizontal = DesignTokens.HomeTokens.TilePaddingHorizontal),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
+        verticalArrangement = Arrangement.spacedBy(DesignTokens.HomeTokens.TileContentGap, Alignment.CenterVertically)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = DesignTokens.HomeTokens.TileInk,
-            modifier = Modifier.size(DesignTokens.HomeTokens.TileIconSize)
-        )
+        // FINAL-A A1 — the icon owns 55% of the tile's inner box, centred.
+        BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            val iconSize = maxHeight * DesignTokens.HomeTokens.TileIconFraction
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = DesignTokens.HomeTokens.TileInk,
+                modifier = Modifier.size(iconSize)
+            )
+        }
         Text(
             text = label,
-            color = Color(0xFFF8FAFC),
+            color = DesignTokens.HomeTokens.TileInk,
             fontSize = 10.sp,
             fontWeight = FontWeight.SemiBold
         )
