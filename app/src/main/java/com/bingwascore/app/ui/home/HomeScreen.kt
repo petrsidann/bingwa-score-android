@@ -243,6 +243,7 @@ fun HomeScreen(
     var selectedCustomerForDetail by remember { mutableStateOf<com.bingwascore.app.data.local.Customer?>(null) }
     var showTransactionFocusSheet by remember { mutableStateOf(false) }
     var selectedTransactionForFocus by remember { mutableStateOf<Transaction?>(null) }
+    var showDiagnosticsDialog by remember { mutableStateOf(false) }
 
     val ladderEngineArmed by viewModel.ladderEngineArmed.collectAsStateWithLifecycle()
     val ladderTestDriveDone by viewModel.ladderTestDriveDone.collectAsStateWithLifecycle()
@@ -344,7 +345,7 @@ fun HomeScreen(
             viewModel.refreshBalance()
         },
         onToggleValues = { valuesVisible = !valuesVisible },
-        onOpenDiagnostics = { },
+        onOpenDiagnostics = { showDiagnosticsDialog = true },
         onThemeToggle = {
             val next = if (themeMode == ThemeMode.DARK) ThemeMode.PORCELAIN_DIM else ThemeMode.DARK
             scope.launch { viewModel.userPreferences.setThemeMode(next) }
@@ -359,6 +360,10 @@ fun HomeScreen(
     )
 
     HomeScreenContent(state = state, callbacks = callbacks, snackbarHostState = snackbarHostState)
+
+    if (showDiagnosticsDialog) {
+        EngineDiagnosticsDialog(onDismiss = { showDiagnosticsDialog = false })
+    }
 }
 
 // ===== STAGE R4: HOME DASHBOARD COMPOSABLES =====
@@ -1066,7 +1071,7 @@ private fun HeroSection(state: HomeScreenState, callbacks: HomeScreenCallbacks) 
                 horizontalArrangement = Arrangement.spacedBy(DesignTokens.HomeTokens.HRowGap),
                 verticalAlignment = Alignment.Top
             ) {
-                AutopilotEye(engineState = state.engineState)
+                AutopilotEye(engineState = state.engineState, onClick = callbacks.onOpenDiagnostics)
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = greetingText(state.greetingBucket),
@@ -1085,6 +1090,7 @@ private fun HeroSection(state: HomeScreenState, callbacks: HomeScreenCallbacks) 
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                // onCreditsClick = onOpenMyPlan — the inset always opens My Plan.
                 CreditsBox(expiry = state.creditsExpiry, planName = state.creditsPlanName, onClick = callbacks.onOpenMyPlan)
             }
 
@@ -1105,7 +1111,7 @@ private fun HeroSection(state: HomeScreenState, callbacks: HomeScreenCallbacks) 
                 )
                 FailedBulb(count = state.unseenFailed, onClick = {
                     callbacks.onClearUnseenFailures()
-                    callbacks.onOpenTransactions("FAILED")
+                    callbacks.onOpenTransactions(TransactionStatus.FAILED.value)
                 })
             }
 
@@ -1128,7 +1134,7 @@ private fun HeroSection(state: HomeScreenState, callbacks: HomeScreenCallbacks) 
 }
 
 @Composable
-private fun AutopilotEye(engineState: EngineState) {
+private fun AutopilotEye(engineState: EngineState, onClick: () -> Unit) {
     val on = engineState == EngineState.RUNNING
     val shape = RoundedCornerShape(DesignTokens.HomeTokens.EyeRadius)
     Box(
@@ -1136,7 +1142,8 @@ private fun AutopilotEye(engineState: EngineState) {
             .size(DesignTokens.HomeTokens.EyeSize)
             .clip(shape)
             .background(if (on) DesignTokens.HomeTokens.EyeOnFill else DesignTokens.HomeTokens.EyeOffFill)
-            .border(1.dp, if (on) DesignTokens.HomeTokens.EyeOnBorder else DesignTokens.HomeTokens.EyeOffBorder, shape),
+            .border(1.dp, if (on) DesignTokens.HomeTokens.EyeOnBorder else DesignTokens.HomeTokens.EyeOffBorder, shape)
+            .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(
