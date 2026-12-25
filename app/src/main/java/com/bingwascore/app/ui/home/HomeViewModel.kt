@@ -424,6 +424,16 @@ class HomeViewModel @Inject constructor(
         _balanceError.value = null
     }
 
+    /** FINAL-A A4 — persisted privacy mask for BOTH balance-card values. */
+    val balanceMasked: StateFlow<Boolean> = userPreferences.balanceMasked
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    fun toggleBalanceMasked() {
+        viewModelScope.launch {
+            userPreferences.setBalanceMasked(!balanceMasked.value)
+        }
+    }
+
     val recentTransactions: StateFlow<List<Transaction>> = transactionRepository.liveTransactions
         .map { it.take(5) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())

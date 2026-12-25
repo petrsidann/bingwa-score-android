@@ -330,6 +330,10 @@ object DesignTokens {
         val TileIconSize = 18.dp
         /** FINAL-A A1 — icon occupies 55% of the tile inner box. */
         const val TileIconFraction = 0.55f
+        /** FINAL-A A4 — compact money strip cap and minimum refresh spin. */
+        val BalanceCardHeight = 56.dp
+        const val BalanceSpinDuration = 600
+        const val BalanceRefreshMinSpinMillis = 600L
         val TileLabelSize = 9.5.sp
         val TilePressScale = 0.93f
         val TilePressDuration = 140

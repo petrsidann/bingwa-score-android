@@ -103,6 +103,9 @@ class UserPreferences @Inject constructor(
         // ── Stage 14 — customers autosave book ──
         /** Master switch for the Customers autosave (every SUCCESSFUL tx upserts a customer). */
         val CUSTOMERS_AUTOSAVE = booleanPreferencesKey("customers_autosave")
+
+        // ── FINAL-A A4 — home balance card privacy mask ──
+        val BALANCE_MASKED = booleanPreferencesKey("balance_masked")
     }
 
     val isLoggedIn: Flow<Boolean> = context.dataStore.data.map { it[Keys.IS_LOGGED_IN] ?: false }
@@ -111,6 +114,10 @@ class UserPreferences @Inject constructor(
         context.dataStore.data.map { ThemeMode.fromValue(it[Keys.THEME_MODE]) }
     val airtimeBalance: Flow<Double> =
         context.dataStore.data.map { it[Keys.STATS_AIRTIME_BALANCE] ?: 0.0 }
+
+    /** FINAL-A A4 — true masks BOTH balance-card values to bullets; default masked. */
+    val balanceMasked: Flow<Boolean> =
+        context.dataStore.data.map { it[Keys.BALANCE_MASKED] ?: true }
     val processingMode: Flow<AppProcessingMode> =
         context.dataStore.data.map { AppProcessingMode.fromValue(it[Keys.APP_PROCESSING_MODE]) }
     val engageBotActive: Flow<Boolean> =
@@ -279,6 +286,8 @@ class UserPreferences @Inject constructor(
     suspend fun setThemeMode(value: ThemeMode) = edit { it[Keys.THEME_MODE] = value.value }
 
     suspend fun setAirtimeBalance(value: Double) = edit { it[Keys.STATS_AIRTIME_BALANCE] = value }
+
+    suspend fun setBalanceMasked(value: Boolean) = edit { it[Keys.BALANCE_MASKED] = value }
 
     suspend fun setProcessingMode(value: AppProcessingMode) =
         edit { it[Keys.APP_PROCESSING_MODE] = value.value }

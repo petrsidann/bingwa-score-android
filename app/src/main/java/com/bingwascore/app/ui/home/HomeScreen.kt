@@ -73,6 +73,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -116,6 +117,7 @@ import com.bingwascore.app.util.CrashHandler
 import com.bingwascore.app.util.Haptics
 import com.bingwascore.app.util.formatCustomerName
 import com.bingwascore.app.util.rememberHaptics
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -236,7 +238,9 @@ fun HomeScreen(
     val planState by viewModel.planState.collectAsStateWithLifecycle()
     val themeMode by viewModel.userPreferences.themeMode.collectAsStateWithLifecycle(ThemeMode.PORCELAIN_DIM)
     val meshConnected by viewModel.userPreferences.meshConnected.collectAsStateWithLifecycle(false)
-    var valuesVisible by remember { mutableStateOf(false) }
+    val balanceMasked by viewModel.balanceMasked.collectAsStateWithLifecycle()
+    var refreshSpinning by remember { mutableStateOf(false) }
+    var pendingRefreshOutcome by remember { mutableStateOf<Boolean?>(null) }
     var permissionsMissing by remember { mutableStateOf(missingPermissions(context)) }
     var showAddOfferSheet by remember { mutableStateOf(false) }
     var showCustomerDetailSheet by remember { mutableStateOf(false) }
@@ -261,9 +265,32 @@ fun HomeScreen(
     }
 
     val toastManager = LocalPremiumToastManager.current
+    // FINAL-A A4 — a manual refresh owns its outcome: the spin runs at least
+    // 600ms, then exactly one toast reports success or the diagnostics escape.
+    LaunchedEffect(refreshSpinning) {
+        if (!refreshSpinning) return@LaunchedEffect
+        pendingRefreshOutcome = null
+        val minSpin = launch { delay(DesignTokens.HomeTokens.BalanceRefreshMinSpinMillis) }
+        snapshotFlow { balanceLoading }.first { it }
+        snapshotFlow { balanceLoading }.first { !it }
+        minSpin.join()
+        pendingRefreshOutcome = balance != null
+        refreshSpinning = false
+    }
+    LaunchedEffect(pendingRefreshOutcome) {
+        val ok = pendingRefreshOutcome ?: return@LaunchedEffect
+        if (ok) {
+            toastManager.show(ToastType.Success, "Balance updated")
+        } else {
+            toastManager.show(ToastType.Error, HomeViewModel.BALANCE_UNAVAILABLE)
+        }
+        pendingRefreshOutcome = null
+    }
     LaunchedEffect(balanceError) {
         val message = balanceError ?: return@LaunchedEffect
-        toastManager.show(ToastType.Error, message)
+        if (!refreshSpinning && pendingRefreshOutcome == null) {
+            toastManager.show(ToastType.Error, message)
+        }
         viewModel.consumeBalanceError()
     }
 
@@ -317,7 +344,7 @@ fun HomeScreen(
         offers = offers,
         customers = customers,
         permissionsMissing = permissionsMissing,
-        valuesVisible = valuesVisible,
+        valuesVisible = !balanceMasked,
         themeMode = themeMode,
         isMeshConnected = meshConnected,
         isOffline = !meshConnected,
@@ -342,9 +369,10 @@ fun HomeScreen(
         onPermissionNotNow = { permissionsMissing = false },
         onRefreshBalance = {
             permissionsMissing = missingPermissions(context)
+            refreshSpinning = true
             viewModel.refreshBalance()
         },
-        onToggleValues = { valuesVisible = !valuesVisible },
+        onToggleValues = { viewModel.toggleBalanceMasked() },
         onOpenDiagnostics = { showDiagnosticsDialog = true },
         onThemeToggle = {
             val next = if (themeMode == ThemeMode.DARK) ThemeMode.PORCELAIN_DIM else ThemeMode.DARK
@@ -401,100 +429,102 @@ private fun StatCard(
     }
 }
 
+/**
+ * FINAL-A A4 — one compact money strip, never taller than 56dp: airtime
+ * balance + this week's commission. The eye masks BOTH values to bullets and
+ * the choice persists (`balance_masked`); refresh spins for at least 600ms and
+ * reports through the toast bus. Labels 12sp secondary, values 14sp mono ink.
+ */
 @Composable
 private fun BalanceCard(
+    balance: Double?,
     commission: Double,
-    creditsLabel: String,
-    valuesVisible: Boolean,
-    onToggleValues: () -> Unit,
+    masked: Boolean,
+    onToggleMask: () -> Unit,
     onRefresh: () -> Unit,
-    balanceLoading: Boolean,
+    spinning: Boolean,
     modifier: Modifier = Modifier
 ) {
-    GlassCard(modifier = modifier, shape = RoundedCornerShape(DesignTokens.Shape.RadiusMd)) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // Commission column
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Commission this week",
-                            color = DesignTokens.LocalBingwaRoles.current.textSecondary,
-                            fontSize = 12.sp
-                        )
-                        Icon(
-                            imageVector = if (valuesVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                            contentDescription = "Toggle visibility",
-                            tint = DesignTokens.LocalBingwaRoles.current.textSecondary,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .clickable(onClick = onToggleValues)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = if (valuesVisible) "Ksh ${money(commission)}" else "••••••",
-                        color = DesignTokens.Launch.lime,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
-
-                // Divider
-                Box(
-                    modifier = Modifier
-                        .width(1.dp)
-                        .fillMaxHeight()
-                        .background(DesignTokens.LocalBingwaRoles.current.border)
+    val roles = DesignTokens.LocalBingwaRoles.current
+    val spinAngle by rememberInfiniteTransition(label = "balanceSpin").animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(DesignTokens.HomeTokens.BalanceSpinDuration, easing = LinearEasing)
+        ),
+        label = "balanceSpinAngle"
+    )
+    GlassCard(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(DesignTokens.Shape.RadiusMd)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(DesignTokens.HomeTokens.BalanceCardHeight)
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Airtime balance",
+                    color = roles.textSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1
                 )
-
-                // Credits column
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Credits",
-                            color = DesignTokens.LocalBingwaRoles.current.textSecondary,
-                            fontSize = 12.sp
-                        )
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Refresh balance",
-                            tint = DesignTokens.LocalBingwaRoles.current.textSecondary,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .clickable(onClick = onRefresh)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    if (balanceLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = DesignTokens.LocalBingwaRoles.current.textPrimary
-                        )
-                    } else {
-                        Text(
-                            text = if (valuesVisible) creditsLabel else "••••••",
-                            color = DesignTokens.LocalBingwaRoles.current.textPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
-                }
+                Text(
+                    text = when {
+                        masked -> MASK
+                        balance != null -> "Ksh ${money(balance)}"
+                        else -> "Unavailable"
+                    },
+                    color = roles.textPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1
+                )
             }
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(28.dp)
+                    .background(roles.border)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Commission wk",
+                    color = roles.textSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1
+                )
+                Text(
+                    text = if (masked) MASK else "Ksh ${money(commission)}",
+                    color = roles.textPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1
+                )
+            }
+            Icon(
+                imageVector = if (masked) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                contentDescription = "Toggle balance visibility",
+                tint = roles.textSecondary,
+                modifier = Modifier
+                    .size(18.dp)
+                    .clickable(onClick = onToggleMask)
+            )
+            Icon(
+                imageVector = Icons.Rounded.Refresh,
+                contentDescription = "Refresh balance",
+                tint = roles.textSecondary,
+                modifier = Modifier
+                    .size(18.dp)
+                    .graphicsLayer { rotationZ = if (spinning) spinAngle else 0f }
+                    .clickable(enabled = !spinning, onClick = onRefresh)
+            )
         }
     }
 }
@@ -618,14 +648,14 @@ fun HomeScreenContent(
         
         Spacer(modifier = Modifier.height(DesignTokens.Spacing.Md))
         
-        // 3. Balance card
+        // 3. Balance card — compact money strip (FINAL-A A4)
         BalanceCard(
+            balance = state.balance,
             commission = state.payoutCommission,
-            creditsLabel = state.creditsLabel,
-            valuesVisible = state.valuesVisible,
-            onToggleValues = callbacks.onToggleValues,
+            masked = !state.valuesVisible,
+            onToggleMask = callbacks.onToggleValues,
             onRefresh = callbacks.onRefreshBalance,
-            balanceLoading = state.balanceLoading
+            spinning = refreshSpinning || state.balanceLoading
         )
         
         Spacer(modifier = Modifier.height(DesignTokens.Spacing.Md))
