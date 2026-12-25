@@ -760,7 +760,7 @@ fun HomeScreenContent(
             masked = !state.valuesVisible,
             onToggleMask = callbacks.onToggleValues,
             onRefresh = callbacks.onRefreshBalance,
-            spinning = refreshSpinning || state.balanceLoading
+            spinning = state.balanceLoading
         )
         
         Spacer(modifier = Modifier.height(DesignTokens.Spacing.Md))
