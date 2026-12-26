@@ -1,5 +1,7 @@
 package com.bingwascore.app.ui.manage
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -32,16 +34,20 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import androidx.navigation.compose.rememberNavController
+import com.bingwascore.app.domain.ValidateStartupUseCase
 import com.bingwascore.app.ui.autorenewals.AutoRenewalsScreen
 import com.bingwascore.app.ui.autoreplies.AutoRepliesScreen
-import com.bingwascore.app.ui.components.GlassCard
+import com.bingwascore.app.ui.components.GlassBottomSheet
+import com.bingwascore.app.ui.customers.CustomerDetailSheet
 import com.bingwascore.app.ui.customers.CustomersScreen
+import com.bingwascore.app.ui.home.ActivationLadder
 import com.bingwascore.app.ui.offers.OffersScreen
 import com.bingwascore.app.ui.theme.DesignTokens
 
 @Composable
 fun ManageScreen(
     onBack: () -> Unit = {},
+    onOpenTestDrive: () -> Unit = {},
     viewModel: ManageViewModel = hiltViewModel()
 ) {
     val tab by viewModel.selectedTab.collectAsStateWithLifecycle()
@@ -49,7 +55,9 @@ fun ManageScreen(
     ManageScreenContent(
         tab = tab,
         onTabChange = viewModel::selectTab,
-        onBack = onBack
+        onBack = onBack,
+        onOpenTestDrive = onOpenTestDrive,
+        viewModel = viewModel
     )
 }
 
@@ -57,7 +65,9 @@ fun ManageScreen(
 internal fun ManageScreenContent(
     tab: ManageTab = ManageTab.OVERVIEW,
     onTabChange: (ManageTab) -> Unit = {},
-    onBack: () -> Unit = {}
+    onBack: () -> Unit = {},
+    onOpenTestDrive: () -> Unit = {},
+    viewModel: ManageViewModel? = null
 ) {
     // R2 — each segment re-homes its existing screen; the wrapper owns the
     // NavController so every screen can navigate within its own subtree.
@@ -77,7 +87,7 @@ internal fun ManageScreenContent(
         Spacer(modifier = Modifier.height(DesignTokens.Spacing.Md))
 
         when (tab) {
-            ManageTab.OVERVIEW -> OverviewTab()
+            ManageTab.OVERVIEW -> OverviewTab(viewModel = viewModel, onOpenTestDrive = onOpenTestDrive)
             ManageTab.OFFERS -> OffersSegment(navController = navController)
             ManageTab.CUSTOMERS -> CustomersSegment()
             ManageTab.RENEWALS -> RenewalsSegment(navController = navController)
@@ -193,7 +203,39 @@ private fun RepliesSegment() {
 }
 
 @Composable
-private fun OverviewTab() {
+private fun OverviewTab(viewModel: ManageViewModel?, onOpenTestDrive: () -> Unit) {
+    if (viewModel == null) {
+        EmptyTab("Overview", "Sign in to see your activation ladder, payout and buyers.")
+        return
+    }
+    OverviewContent(viewModel = viewModel, onOpenTestDrive = onOpenTestDrive)
+}
+
+@Composable
+private fun OverviewContent(viewModel: ManageViewModel, onOpenTestDrive: () -> Unit) {
+    val engineArmed by viewModel.ladderEngineArmed.collectAsStateWithLifecycle()
+    val testDriveDone by viewModel.ladderTestDriveDone.collectAsStateWithLifecycle()
+    val importBookDone by viewModel.ladderImportBookDone.collectAsStateWithLifecycle()
+    val recoverFailureDone by viewModel.ladderRecoverFailureDone.collectAsStateWithLifecycle()
+    val offers by viewModel.activeOffers.collectAsStateWithLifecycle()
+    val commission by viewModel.weeklyCommission.collectAsStateWithLifecycle()
+    val buyers by viewModel.repeatBuyers.collectAsStateWithLifecycle()
+    val selectedCustomer by viewModel.selectedCustomer.collectAsStateWithLifecycle()
+    val customerStats by viewModel.selectedCustomerStats.collectAsStateWithLifecycle()
+    val importResult by viewModel.importResult.collectAsStateWithLifecycle()
+
+    // B2 ACTION 1 — Arm: the runtime permission intent; DONE only once granted.
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        if (grants.values.all { it }) viewModel.setLadderEngineArmed(true)
+    }
+
+    // B2 ACTION 3 — Import: the CSV picker intent.
+    val csvLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri -> uri?.let { viewModel.importBookCsv(it) } }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -215,90 +257,64 @@ private fun OverviewTab() {
                 fontSize = DesignTokens.Typography.Body
             )
         }
-        
-        // Placeholder cards for migrated Home sections
+
         item {
-            GlassCard(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(DesignTokens.Spacing.Md)) {
-                    Text(
-                        text = "Hero section — greeting, credits, autopilot eye, completed today, failed bulb, quick action tiles",
-                        color = DesignTokens.LocalBingwaRoles.current.textPrimary,
-                        fontSize = DesignTokens.Typography.Body,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.height(DesignTokens.Spacing.Xs))
-                    Text(
-                        text = "To be restored from pre-R1 HomeScreen in next iteration.",
-                        color = DesignTokens.LocalBingwaRoles.current.textSecondary,
-                        fontSize = DesignTokens.Typography.Caption
-                    )
-                }
+            ActivationLadder(
+                engineArmed = engineArmed,
+                testDriveDone = testDriveDone,
+                importBookDone = importBookDone,
+                recoverFailureDone = recoverFailureDone,
+                onEngineArmedClick = {
+                    permissionLauncher.launch(ValidateStartupUseCase.REQUIRED_PERMISSIONS.toTypedArray())
+                },
+                onTestDriveClick = {
+                    viewModel.setLadderTestDriveDone(true)
+                    onOpenTestDrive()
+                },
+                onImportBookClick = { csvLauncher.launch("text/*") },
+                onRecoverFailureClick = { viewModel.retryQueuedTransactions() }
+            )
+        }
+
+        importResult?.let { message ->
+            item {
+                Text(
+                    text = message,
+                    color = DesignTokens.LocalBingwaRoles.current.textSecondary,
+                    fontSize = DesignTokens.Typography.Caption
+                )
             }
         }
-        
+
+        item { PayoutCard(commission = commission) }
+
         item {
-            GlassCard(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(DesignTokens.Spacing.Md)) {
-                    Text(
-                        text = "Activation Ladder — engine armed, test drive, import book, recover failure steps",
-                        color = DesignTokens.LocalBingwaRoles.current.textPrimary,
-                        fontSize = DesignTokens.Typography.Body,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.height(DesignTokens.Spacing.Xs))
-                    Text(
-                        text = "To be restored from pre-R1 HomeScreen in next iteration.",
-                        color = DesignTokens.LocalBingwaRoles.current.textSecondary,
-                        fontSize = DesignTokens.Typography.Caption
-                    )
-                }
-            }
+            OffersPreviewCard(
+                offers = offers,
+                onToggle = { viewModel.toggleOfferActive(it) },
+                onAddOffer = { viewModel.selectTab(ManageTab.OFFERS) }
+            )
         }
-        
+
         item {
-            GlassCard(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(DesignTokens.Spacing.Md)) {
-                    Text(
-                        text = "Payout & Offers — weekly commission, active offers with toggles",
-                        color = DesignTokens.LocalBingwaRoles.current.textPrimary,
-                        fontSize = DesignTokens.Typography.Body,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.height(DesignTokens.Spacing.Xs))
-                    Text(
-                        text = "To be restored from pre-R1 HomeScreen in next iteration.",
-                        color = DesignTokens.LocalBingwaRoles.current.textSecondary,
-                        fontSize = DesignTokens.Typography.Caption
-                    )
-                }
-            }
+            RepeatBuyersCard(
+                customers = buyers,
+                onOpenDetail = { viewModel.openCustomerDetail(it) }
+            )
         }
-        
-        item {
-            GlassCard(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(DesignTokens.Spacing.Md)) {
-                    Text(
-                        text = "Repeat Buyers — customer list with initials, phone, total spent",
-                        color = DesignTokens.LocalBingwaRoles.current.textPrimary,
-                        fontSize = DesignTokens.Typography.Body,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.height(DesignTokens.Spacing.Xs))
-                    Text(
-                        text = "To be restored from pre-R1 HomeScreen in next iteration.",
-                        color = DesignTokens.LocalBingwaRoles.current.textSecondary,
-                        fontSize = DesignTokens.Typography.Caption
-                    )
-                }
-            }
+    }
+
+    GlassBottomSheet(
+        visible = selectedCustomer != null,
+        onDismiss = viewModel::closeCustomerDetail
+    ) {
+        selectedCustomer?.let { customer ->
+            CustomerDetailSheet(
+                customer = customer,
+                stats = customerStats,
+                onClose = viewModel::closeCustomerDetail,
+                onToggleBlacklist = { viewModel.toggleBlacklisted(customer) }
+            )
         }
     }
 }

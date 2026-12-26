@@ -110,6 +110,11 @@ private enum class SettingsPage(val title: String) {
     SHOWCASE("Showcase Mode")
 }
 
+/** Sub-pages another surface can deep-link into when it opens Settings. */
+enum class SettingsStartPage {
+    TEST_DRIVE
+}
+
 /**
  * Stage 51 — premium toggle: transparent track with a 1dp Obsidian border,
  * sliding thumb (animateDpAsState, SpringStiffness), Brand.Primary active fill
@@ -402,9 +407,19 @@ fun SettingsScreen(
     onAutoRenewalsClick: (() -> Unit)? = null,
     onOpenBlacklist: () -> Unit = {},
     onCheckForUpdates: (() -> Unit)? = null,
+    startPage: SettingsStartPage? = null,
+    onStartPageConsumed: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     var currentPage by remember { mutableStateOf<SettingsPage?>(null) }
+
+    LaunchedEffect(startPage) {
+        if (startPage == null) return@LaunchedEffect
+        currentPage = when (startPage) {
+            SettingsStartPage.TEST_DRIVE -> SettingsPage.SIMULATE_PAYMENT
+        }
+        onStartPageConsumed()
+    }
 
     val showAdvancedExplanation by viewModel.showAdvancedExplanation.collectAsStateWithLifecycle()
     var crashDialogOpen by remember { mutableStateOf(false) }

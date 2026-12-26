@@ -236,6 +236,33 @@ class OffersViewModel @Inject constructor(
         update(offer.copy(isActive = !offer.isActive))
     }
 
+    /** MICRO-B B3 — the gear sheet persists name, price and USSD code. */
+    fun saveOfferEdits(offer: Offer, name: String, price: Int, ussdCode: String) {
+        update(
+            offer.copy(
+                name = name.trim(),
+                price = price,
+                ussdCode = ussdCode.trim(),
+                isDirty = true
+            )
+        )
+    }
+
+    /** MICRO-B B3 — batch selection bar delete. */
+    fun deleteOffers(offers: List<Offer>) {
+        if (offers.isEmpty()) return
+        viewModelScope.launch {
+            offers.forEach { offer ->
+                try {
+                    offerRepository.delete(offer)
+                } catch (t: Throwable) {
+                    Timber.e(t, "Failed to delete offer %s", offer.id)
+                }
+            }
+            toast("Deleted ${offers.size} offer(s)")
+        }
+    }
+
 
     /**
      * Parity F â€” a rule for the same (fromStatus, toOfferId) pair already exists:

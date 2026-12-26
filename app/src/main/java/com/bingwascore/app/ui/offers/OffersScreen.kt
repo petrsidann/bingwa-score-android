@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.LocalOffer
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.Tune
@@ -113,7 +114,8 @@ data class OffersScreenState(
     val selectionMode: Boolean = false,
     val selectedIds: Set<String> = emptySet(),
     val batchPhone: String = "",
-    val confirmOffers: List<Offer>? = null
+    val confirmOffers: List<Offer>? = null,
+    val confirmDeleteCount: Int? = null
 )
 
 /**
@@ -124,6 +126,11 @@ data class OffersScreenCallbacks(
     val onToggle: (Offer) -> Unit = {},
     val onOpenSettings: (Offer) -> Unit = {},
     val onOpenActions: (Offer) -> Unit = {},
+    val onEditOffer: (Offer) -> Unit = {},
+    val onSaveOfferEdits: (name: String, price: Int, code: String) -> Unit = { _, _, _ -> },
+    val onBatchDelete: () -> Unit = {},
+    val onDismissDeleteConfirm: () -> Unit = {},
+    val onConfirmDelete: () -> Unit = {},
     val onLongPress: (Offer) -> Unit = {},
     val onSelectToggle: (Offer) -> Unit = {},
     val onAddClick: () -> Unit = {},
@@ -171,6 +178,8 @@ fun OffersScreen(viewModel: OffersViewModel = hiltViewModel()) {
     var showAddSheet by remember { mutableStateOf(false) }
     var settingsOffer by remember { mutableStateOf<Offer?>(null) }
     var actionsOffer by remember { mutableStateOf<Offer?>(null) }
+    // MICRO-B B3 — the gear opens the price + USSD editor.
+    var editOffer by remember { mutableStateOf<Offer?>(null) }
 
     // POLISH P4 — which category the grid is showing. All, by default, because
     // an agent who opens Offers wants to see their shelf, not a filtered view
@@ -183,6 +192,7 @@ fun OffersScreen(viewModel: OffersViewModel = hiltViewModel()) {
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var batchPhone by remember { mutableStateOf("") }
     var confirmOffers by remember { mutableStateOf<List<Offer>?>(null) }
+    var confirmDeleteCount by remember { mutableStateOf<Int?>(null) }
 
     // Prefill the batch phone with the last dialled customer (Dialer parity).
     LaunchedEffect(lastDialPhone) {
@@ -201,7 +211,8 @@ fun OffersScreen(viewModel: OffersViewModel = hiltViewModel()) {
         selectionMode = selectionMode,
         selectedIds = selectedIds,
         batchPhone = batchPhone,
-        confirmOffers = confirmOffers
+        confirmOffers = confirmOffers,
+        confirmDeleteCount = confirmDeleteCount
     )
 
     val callbacks = OffersScreenCallbacks(
@@ -212,6 +223,21 @@ fun OffersScreen(viewModel: OffersViewModel = hiltViewModel()) {
         onToggle = { viewModel.toggleActive(it) },
         onOpenSettings = { settingsOffer = it },
         onOpenActions = { actionsOffer = it },
+        onEditOffer = { editOffer = it },
+        onSaveOfferEdits = { name, price, code ->
+            editOffer?.let { offer ->
+                viewModel.saveOfferEdits(offer, name, price, code)
+                editOffer = null
+            }
+        },
+        onBatchDelete = { confirmDeleteCount = selectedIds.size },
+        onDismissDeleteConfirm = { confirmDeleteCount = null },
+        onConfirmDelete = {
+            viewModel.deleteOffers(offers.filter { it.id in selectedIds })
+            confirmDeleteCount = null
+            selectionMode = false
+            selectedIds = emptySet()
+        },
         onLongPress = {
             selectionMode = true
             selectedIds = selectedIds + it.id
@@ -334,6 +360,32 @@ fun OffersScreen(viewModel: OffersViewModel = hiltViewModel()) {
         )
     }
 
+    editOffer?.let { offer ->
+        EditOfferSheet(
+            offer = offer,
+            onDismiss = { editOffer = null },
+            onSave = callbacks.onSaveOfferEdits
+        )
+    }
+
+    state.confirmDeleteCount?.let { count ->
+        GlassDialog(
+            visible = true,
+            onDismiss = callbacks.onDismissDeleteConfirm,
+            title = "Delete $count offer(s)?",
+            body = {
+                Text(
+                    "The selected bundles are removed from your shelf. Transactions already dialled keep their history.",
+                    color = DesignTokens.LocalBingwaRoles.current.textPrimary.copy(alpha = 0.6f),
+                    fontSize = 12.sp
+                )
+            },
+            dismissLabel = "Cancel",
+            confirmLabel = "Delete",
+            onConfirm = callbacks.onConfirmDelete
+        )
+    }
+
     actionsOffer?.let { offer ->
         OfferActionsSheet(
             offer = offer,
@@ -449,6 +501,7 @@ fun OffersScreenContent(
                                 onToggle = rememberAction(offer.id) { callbacks.onToggle(offer) },
                                 onOpenSettings = rememberAction(offer.id) { callbacks.onOpenSettings(offer) },
                                 onOpenActions = rememberAction(offer.id) { callbacks.onOpenActions(offer) },
+                                onEditOffer = rememberAction(offer.id) { callbacks.onEditOffer(offer) },
                                 onLongPress = rememberAction(offer.id) { callbacks.onLongPress(offer) },
                                 onSelectToggle = rememberAction(offer.id) { callbacks.onSelectToggle(offer) }
                             )
@@ -479,7 +532,8 @@ fun OffersScreenContent(
                 onPhoneChange = { callbacks.onBatchPhoneChange(it) },
                 isBatching = state.isBatching,
                 onCancel = callbacks.onBatchCancel,
-                onDial = callbacks.onBatchDial
+                onDial = callbacks.onBatchDial,
+                onDelete = callbacks.onBatchDelete
             )
         }
     }
@@ -533,13 +587,14 @@ private fun OfferCard(
     onToggle: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenActions: () -> Unit,
+    onEditOffer: () -> Unit = {},
     onLongPress: () -> Unit = {},
     onSelectToggle: () -> Unit = {}
 ) {
     BubbleCard(
         modifier = Modifier.fillMaxWidth(),
         cornerRadius = 18.dp,
-        onClick = if (selectionMode) onSelectToggle else onOpenSettings,
+        onClick = if (selectionMode) onSelectToggle else onEditOffer,
         // Parity F — long-press anywhere on the card starts multi-select.
         onLongClick = onLongPress,
         enterDelayMillis = enterDelayMillis
@@ -593,6 +648,22 @@ private fun OfferCard(
                         uncheckedBorderColor = DesignTokens.LocalBingwaRoles.current.border
                     )
                 )
+                // MICRO-B B3 — the gear edits price + USSD code; Tune keeps the
+                // fallback-rule sheet one tap away.
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onEditOffer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = "Edit offer",
+                        tint = DesignTokens.LocalBingwaRoles.current.textPrimary.copy(alpha = 0.6f),
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .size(28.dp)
@@ -744,7 +815,8 @@ private fun AddOfferFab(modifier: Modifier = Modifier, onClick: () -> Unit) {
             .pressScale(interactionSource)
             .size(58.dp)
             .clip(CircleShape)
-            .background(accentBrush())
+            // MICRO-B B3 — obsidian body, lime glyph.
+            .background(DesignTokens.Hero.surface)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -758,7 +830,7 @@ private fun AddOfferFab(modifier: Modifier = Modifier, onClick: () -> Unit) {
         Icon(
             imageVector = Icons.Rounded.Add,
             contentDescription = "Add offer",
-            tint = DesignTokens.LocalBingwaRoles.current.bg,
+            tint = DesignTokens.Launch.lime,
             modifier = Modifier.size(26.dp)
         )
     }
@@ -808,6 +880,60 @@ private fun AddOfferSheet(onDismiss: () -> Unit, onAdd: (name: String, price: In
                 text = "Add offer",
                 enabled = valid,
                 onClick = { onAdd(name, price.toIntOrNull() ?: 0, ussdCode) }
+            )
+        }
+    }
+}
+
+/** MICRO-B B3 — the gear sheet: name, price and USSD code, saved to Room. */
+@Composable
+private fun EditOfferSheet(
+    offer: Offer,
+    onDismiss: () -> Unit,
+    onSave: (name: String, price: Int, code: String) -> Unit
+) {
+    var name by remember { mutableStateOf(offer.name) }
+    var price by remember { mutableStateOf(offer.price.toString()) }
+    var ussdCode by remember { mutableStateOf(offer.ussdCode) }
+
+    GlassBottomSheet(visible = true, onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = DesignTokens.Spacing.Lg)
+                .padding(bottom = DesignTokens.Spacing.Lg)
+        ) {
+            Text(
+                "Edit offer",
+                color = DesignTokens.LocalBingwaRoles.current.textPrimary,
+                fontSize = DesignTokens.Typography.Subhead,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(DesignTokens.Spacing.Md))
+            SheetTextField(label = "Offer name", value = name, onValueChange = { name = it })
+            SheetTextField(
+                label = "Price (Ksh)",
+                value = price,
+                onValueChange = { raw -> price = raw.filter { it.isDigit() } },
+                placeholder = "Price e.g. 20"
+            )
+            SheetTextField(
+                label = "USSD code",
+                value = ussdCode,
+                onValueChange = { ussdCode = it },
+                placeholder = "*544*2*1*1*ph#"
+            )
+            Text(
+                "Use \"ph\" where the customer number goes — the dialer swaps it in automatically.",
+                color = DesignTokens.LocalBingwaRoles.current.textSecondary,
+                fontSize = DesignTokens.Typography.Caption
+            )
+            Spacer(modifier = Modifier.height(DesignTokens.Spacing.Md))
+            val valid = name.isNotBlank() && ussdCode.isNotBlank() && price.toIntOrNull() != null
+            PrimaryButton(
+                text = "Save offer",
+                enabled = valid,
+                onClick = { onSave(name, price.toIntOrNull() ?: offer.price, ussdCode) }
             )
         }
     }
@@ -1336,7 +1462,8 @@ private fun BatchDialBar(
     onPhoneChange: (String) -> Unit,
     isBatching: Boolean,
     onCancel: () -> Unit,
-    onDial: () -> Unit
+    onDial: () -> Unit,
+    onDelete: () -> Unit = {}
 ) {
     BubbleCard(modifier = modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1353,6 +1480,17 @@ private fun BatchDialBar(
                     fontSize = 10.sp
                 )
             }
+            // MICRO-B B3 — the batch bar carries both actions: dial and delete.
+            Icon(
+                imageVector = Icons.Rounded.Delete,
+                contentDescription = "Delete selected offers",
+                tint = DesignTokens.LocalBingwaRoles.current.error,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(onClick = onDelete)
+                    .padding(6.dp)
+                    .size(18.dp)
+            )
             Icon(
                 imageVector = Icons.Rounded.Close,
                 contentDescription = "Cancel selection",
