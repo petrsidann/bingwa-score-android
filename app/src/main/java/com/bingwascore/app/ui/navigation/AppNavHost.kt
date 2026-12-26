@@ -126,6 +126,7 @@ import com.bingwascore.app.ui.screens.LoginScreen
 import com.bingwascore.app.ui.screens.LaunchScreen
 import com.bingwascore.app.ui.onboarding.SetupChecklistScreen
 import com.bingwascore.app.ui.settings.SettingsScreen
+import com.bingwascore.app.ui.settings.SettingsStartPage
 import com.bingwascore.app.ui.updates.CheckForUpdatesScreen
 import com.bingwascore.app.ui.transactions.TransactionFilter
 import com.bingwascore.app.ui.transactions.TransactionsScreen
@@ -324,6 +325,8 @@ fun MainScreen(remoteHttpClient: RemoteHttpClient, navController: NavHostControl
     var showReferral by remember { mutableStateOf(false) }
     var showTransactions by remember { mutableStateOf(false) }
     var showManage by remember { mutableStateOf(false) }
+    // MICRO-B B2 — the ladder's Test drive ACTION lands on Settings > Test Drive.
+    var settingsStartPage by remember { mutableStateOf<SettingsStartPage?>(null) }
     var showAddAutoRenewal by remember { mutableStateOf(false) }
     var showBlacklist by remember { mutableStateOf(false) }
     // R2: Home counters hand a status filter over to the Transactions tab.
@@ -418,7 +421,14 @@ fun MainScreen(remoteHttpClient: RemoteHttpClient, navController: NavHostControl
                         ScreenTransition(screenKey = resolved, modifier = Modifier.fillMaxSize()) {
                             when (resolved) {
                                 "dialer" -> DialerScreen(onClose = { showDialer = false })
-                                "manage" -> ManageScreen(onBack = { showManage = false })
+                                "manage" -> ManageScreen(
+                                    onBack = { showManage = false },
+                                    onOpenTestDrive = {
+                                        showManage = false
+                                        selectedDrawerIndex = SETTINGS_DRAWER_INDEX
+                                        settingsStartPage = SettingsStartPage.TEST_DRIVE
+                                    }
+                                )
                                 "blacklist" -> BlacklistScreen()
                                 "customers" -> CustomersScreen()
                                 "autorenewals" -> AutoRenewalsScreen(
@@ -437,7 +447,9 @@ fun MainScreen(remoteHttpClient: RemoteHttpClient, navController: NavHostControl
                                 "settings" -> SettingsScreen(
                                     onAutoRenewalsClick = { selectedDrawerIndex = AUTO_RENEWALS_DRAWER_INDEX },
                                     onOpenBlacklist = { showBlacklist = true },
-                                    onCheckForUpdates = onCheckForUpdates
+                                    onCheckForUpdates = onCheckForUpdates,
+                                    startPage = settingsStartPage,
+                                    onStartPageConsumed = { settingsStartPage = null }
                                 )
                                 "updates" -> CheckForUpdatesScreen(
                                     onBack = onUpdatesBack
