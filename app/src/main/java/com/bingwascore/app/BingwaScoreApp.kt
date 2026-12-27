@@ -1,6 +1,8 @@
 package com.bingwascore.app
 
 import android.app.Application
+import android.os.Handler
+import android.os.Looper
 import android.os.StrictMode
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -53,9 +55,17 @@ class BingwaScoreApp : Application() {
                     .detectDiskReads()
                     .detectDiskWrites()
                     .detectNetwork()
-                    .penaltyDeath()
                     .penaltyListener(executor) { violation ->
                         CrashHandler.record(this@BingwaScoreApp, violation)
+                        // Only our own IO dies. Vendor hooks (MediaTek perfsvc
+                        // registers a DisplayListener on the first vsync) trip a
+                        // binder-side disk read with no app frame in the stack.
+                        val ours = violation.stackTrace.any {
+                            it.className.startsWith("com.bingwascore")
+                        }
+                        if (ours) {
+                            Handler(Looper.getMainLooper()).post { throw violation }
+                        }
                     }
                     .build()
             )

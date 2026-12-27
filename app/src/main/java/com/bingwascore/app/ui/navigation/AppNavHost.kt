@@ -268,6 +268,9 @@ fun AppNavHost(remoteHttpClient: RemoteHttpClient) {
         composable(Routes.MAIN) {
             MainScreen(remoteHttpClient, navController)
         }
+        composable("updates") {
+            CheckForUpdatesScreen(onBack = { navController.popBackStack() })
+        }
     }
 }
 
